@@ -51,6 +51,8 @@ public final class TerminalColors {
             int charsForColors = c.length() - skipInitial - 2 * skipBetween;
             if (charsForColors % 3 != 0) return 0; // Unequal lengths.
             int componentLength = charsForColors / 3;
+            // Each component has one to four hex digits.
+            if (componentLength < 1 || componentLength > 4) return 0;
             double mult = 255 / (Math.pow(2, componentLength * 4) - 1);
 
             int currentPosition = skipInitial;
