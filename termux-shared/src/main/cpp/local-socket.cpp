@@ -767,6 +767,9 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_setSocketReadTimeoutN
     if (fd < 0) {
         return getJniResult(env, logTitle, -1, "setSocketReadTimeoutNative(): Invalid fd \"" + to_string(fd) + "\" passed");
     }
+    if (timeout < 0) {
+        return getJniResult(env, logTitle, -1, "setSocketReadTimeoutNative(): Invalid timeout \"" + to_string(timeout) + "\" passed");
+    }
 
     if (set_socket_timeout(fd, SO_RCVTIMEO, timeout) == -1) {
         return getJniResult(env, logTitle, -1, errno,
@@ -785,6 +788,10 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_setSocketSendTimeoutN
     if (fd < 0) {
         return getJniResult(env, logTitle, -1, "setSocketSendTimeoutNative(): Invalid fd \"" +
                                                to_string(fd) + "\" passed");
+    }
+    if (timeout < 0) {
+        return getJniResult(env, logTitle, -1, "setSocketSendTimeoutNative(): Invalid timeout \"" +
+                                               to_string(timeout) + "\" passed");
     }
 
     if (set_socket_timeout(fd, SO_SNDTIMEO, timeout) == -1) {
