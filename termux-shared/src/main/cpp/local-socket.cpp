@@ -456,6 +456,11 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_sendNative(JNIEnv *en
             if (checkJniException(env)) return NULL;
             return getJniResult(env, logTitle, -1, errnoBackup, "sendNative(): Failed to send on fd " + to_string(fd));
         }
+        if (ret == 0) {
+            env->ReleaseByteArrayElements(dataArray, data, JNI_ABORT);
+            if (checkJniException(env)) return NULL;
+            return getJniResult(env, logTitle, -1, "sendNative(): send() returned 0 bytes on fd " + to_string(fd));
+        }
 
         bytes -= ret;
         current += ret;
