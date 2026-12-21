@@ -1,6 +1,7 @@
 #include <cstdio>
 #include <ctime>
 #include <cerrno>
+#include <climits>
 #include <jni.h>
 #include <sstream>
 #include <string>
@@ -8,6 +9,7 @@
 
 #include <android/log.h>
 
+#include <poll.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/types.h>
@@ -134,6 +136,34 @@ timeval milliseconds_to_timeval(int milliseconds) {
     tv.tv_sec = milliseconds / 1000;
     tv.tv_usec = (milliseconds % 1000) * 1000;
     return tv;
+}
+
+/* Wait for a socket event without exceeding the absolute realtime deadline. */
+static int wait_for_socket_ready(int fd, short events, jlong deadline, int* errorErrno) {
+    if (deadline <= 0) return 1;
+
+    struct timespec now = {};
+    if (clock_gettime(CLOCK_REALTIME, &now) == -1) return 1;
+
+    int64_t remaining = deadline - timespec_to_milliseconds(&now);
+    if (remaining <= 0) return 0;
+
+    int timeout = remaining > INT_MAX ? INT_MAX : (int) remaining;
+    struct pollfd pfd = {};
+    pfd.fd = fd;
+    pfd.events = events;
+
+    int result;
+    do {
+        result = poll(&pfd, 1, timeout);
+    } while (result == -1 && errno == EINTR);
+
+    if (result == 0) return 0;
+    if (result == -1) {
+        *errorErrno = errno;
+        return -1;
+    }
+    return 1;
 }
 
 
@@ -364,34 +394,35 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_readNative(JNIEnv *en
         return getJniResult(env, logTitle, -1, "readNative(): data passed is null");
     }
 
-    struct timespec time = {};
     jbyte* current = data;
     int bytes = env->GetArrayLength(dataArray);
     if (checkJniException(env)) return NULL;
     int bytesRead = 0;
     while (bytesRead < bytes) {
-        if (deadline > 0) {
-            if (clock_gettime(CLOCK_REALTIME, &time) != -1) {
-                // If current time is greater than the time defined in deadline
-                if (timespec_to_milliseconds(&time) > deadline) {
-                    env->ReleaseByteArrayElements(dataArray, data, 0);
-                    if (checkJniException(env)) return NULL;
-                    return getJniResult(env, logTitle, -1,
-                                        "readNative(): Deadline \"" + to_string(deadline) + "\" timeout");
-                }
-            } else {
-                log_warn(get_title_and_message(env, logTitle,
-                                               "readNative(): Deadline \"" + to_string(deadline) +
-                                               "\" timeout will not work since failed to get current time"));
-            }
+        int waitErrno = 0;
+        int ready = wait_for_socket_ready(fd, POLLIN, deadline, &waitErrno);
+        if (ready == 0) {
+            env->ReleaseByteArrayElements(dataArray, data, 0);
+            if (checkJniException(env)) return NULL;
+            return getJniResult(env, logTitle, -1,
+                                "readNative(): Deadline \"" + to_string(deadline) + "\" timeout");
+        }
+        if (ready < 0) {
+            env->ReleaseByteArrayElements(dataArray, data, 0);
+            if (checkJniException(env)) return NULL;
+            return getJniResult(env, logTitle, -1, waitErrno, "readNative(): Failed to wait for data on fd " + to_string(fd));
         }
 
         // Read data from socket
         int ret;
         do {
-            ret = read(fd, current, bytes - bytesRead);
+            if (deadline > 0)
+                ret = recv(fd, current, bytes - bytesRead, MSG_DONTWAIT);
+            else
+                ret = read(fd, current, bytes - bytesRead);
         } while (ret == -1 && errno == EINTR);
         if (ret == -1) {
+            if (deadline > 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) continue;
             int errnoBackup = errno;
             env->ReleaseByteArrayElements(dataArray, data, 0);
             if (checkJniException(env)) return NULL;
@@ -430,33 +461,34 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_sendNative(JNIEnv *en
         return getJniResult(env, logTitle, -1, "sendNative(): data passed is null");
     }
 
-    struct timespec time = {};
     jbyte* current = data;
     int bytes = env->GetArrayLength(dataArray);
     if (checkJniException(env)) return NULL;
     while (bytes > 0) {
-        if (deadline > 0) {
-            if (clock_gettime(CLOCK_REALTIME, &time) != -1) {
-                // If current time is greater than the time defined in deadline
-                if (timespec_to_milliseconds(&time) > deadline) {
-                    env->ReleaseByteArrayElements(dataArray, data, JNI_ABORT);
-                    if (checkJniException(env)) return NULL;
-                    return getJniResult(env, logTitle, -1,
-                                        "sendNative(): Deadline \"" + to_string(deadline) + "\" timeout");
-                }
-            } else {
-                log_warn(get_title_and_message(env, logTitle,
-                                               "sendNative(): Deadline \"" + to_string(deadline) +
-                                               "\" timeout will not work since failed to get current time"));
-            }
+        int waitErrno = 0;
+        int ready = wait_for_socket_ready(fd, POLLOUT, deadline, &waitErrno);
+        if (ready == 0) {
+            env->ReleaseByteArrayElements(dataArray, data, JNI_ABORT);
+            if (checkJniException(env)) return NULL;
+            return getJniResult(env, logTitle, -1,
+                                "sendNative(): Deadline \"" + to_string(deadline) + "\" timeout");
+        }
+        if (ready < 0) {
+            env->ReleaseByteArrayElements(dataArray, data, JNI_ABORT);
+            if (checkJniException(env)) return NULL;
+            return getJniResult(env, logTitle, -1, waitErrno, "sendNative(): Failed to wait for send buffer on fd " + to_string(fd));
         }
 
         // Send data to socket
         int ret;
         do {
-            ret = send(fd, current, bytes, MSG_NOSIGNAL);
+            if (deadline > 0)
+                ret = send(fd, current, bytes, MSG_NOSIGNAL | MSG_DONTWAIT);
+            else
+                ret = send(fd, current, bytes, MSG_NOSIGNAL);
         } while (ret == -1 && errno == EINTR);
         if (ret == -1) {
+            if (deadline > 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) continue;
             int errnoBackup = errno;
             env->ReleaseByteArrayElements(dataArray, data, JNI_ABORT);
             if (checkJniException(env)) return NULL;
