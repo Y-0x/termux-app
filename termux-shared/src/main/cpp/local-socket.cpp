@@ -165,6 +165,36 @@ string get_process_cmdline(const pid_t pid) {
     return cmdline;
 }
 
+/* Read the process start time so a reused pid can be detected. */
+static unsigned long long get_process_start_time(const pid_t pid) {
+    if (pid <= 0) return 0;
+
+    char procfile[64];
+    if (snprintf(procfile, sizeof(procfile), "/proc/%d/stat", (int) pid) >= (int) sizeof(procfile)) return 0;
+
+    FILE *fp = fopen(procfile, "rb");
+    if (!fp) return 0;
+
+    char buf[1024];
+    size_t len = fread(buf, 1, sizeof(buf), fp);
+    fclose(fp);
+    if (len == 0) return 0;
+
+    string stat(buf, len);
+    size_t closeParen = stat.rfind(')');
+    if (closeParen == string::npos || closeParen + 2 >= stat.size()) return 0;
+
+    stringstream fields(stat.substr(closeParen + 2));
+    string state;
+    if (!(fields >> state)) return 0;
+
+    unsigned long long startTime = 0;
+    for (int i = 1; i < 20; ++i) {
+        if (!(fields >> startTime)) return 0;
+    }
+    return startTime;
+}
+
 /* Extract process name from /proc/[pid]/cmdline value of a process. */
 string get_process_name_from_cmdline(string cmdline) {
     return get_string_till_first_delim(cmdline, '\0');
@@ -863,7 +893,14 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_getPeerCredNative(JNI
     }
 
     string cmdline;
-    if (cred.pid > 0) cmdline = get_process_cmdline(cred.pid);
+    if (cred.pid > 0) {
+        unsigned long long startTimeBefore = get_process_start_time(cred.pid);
+        if (startTimeBefore > 0) {
+            string candidate = get_process_cmdline(cred.pid);
+            unsigned long long startTimeAfter = get_process_start_time(cred.pid);
+            if (startTimeBefore == startTimeAfter) cmdline = candidate;
+        }
+    }
     if (!cmdline.empty()) {
         error = setStringField(env, peerCred, peerCredClazz, "pname", get_process_name_from_cmdline(cmdline));
         if (!error.empty()) {
