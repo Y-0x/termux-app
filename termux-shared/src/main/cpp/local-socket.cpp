@@ -442,6 +442,9 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_createServerSocketNat
         return getJniResult(env, logTitle, -1, "createServerSocketNative(): Backlog \"" +
                                                to_string(backlog) + "\" is not between 1-500");
     }
+    if (!pathArray) {
+        return getJniResult(env, logTitle, -1, "createServerSocketNative(): Path passed is null");
+    }
 
     // Create server socket
     int fd = socket(AF_UNIX, SOCK_STREAM, 0);
@@ -450,7 +453,10 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_createServerSocketNat
     }
 
     jbyte* path = env->GetByteArrayElements(pathArray, nullptr);
-    if (checkJniException(env)) return NULL;
+    if (checkJniException(env)) {
+        close(fd);
+        return NULL;
+    }
     if (path == nullptr) {
         close(fd);
         return getJniResult(env, logTitle, -1, "createServerSocketNative(): Path passed is null");
@@ -458,10 +464,17 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_createServerSocketNat
 
     // On Linux, sun_path is 108 bytes (UNIX_PATH_MAX) in size
     int chars = env->GetArrayLength(pathArray);
-    if (checkJniException(env)) return NULL;
+    if (checkJniException(env)) {
+        env->ReleaseByteArrayElements(pathArray, path, JNI_ABORT);
+        close(fd);
+        return NULL;
+    }
     if (chars >= 108 || chars >= sizeof(struct sockaddr_un) - sizeof(sa_family_t)) {
         env->ReleaseByteArrayElements(pathArray, path, JNI_ABORT);
-        if (checkJniException(env)) return NULL;
+        if (checkJniException(env)) {
+            close(fd);
+            return NULL;
+        }
         close(fd);
         return getJniResult(env, logTitle, -1, "createServerSocketNative(): Path passed is too long");
     }
@@ -473,7 +486,10 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_createServerSocketNat
     if (::bind(fd, reinterpret_cast<struct sockaddr*>(&adr), sizeof(adr)) == -1) {
         int errnoBackup = errno;
         env->ReleaseByteArrayElements(pathArray, path, JNI_ABORT);
-        if (checkJniException(env)) return NULL;
+        if (checkJniException(env)) {
+            close(fd);
+            return NULL;
+        }
         close(fd);
         return getJniResult(env, logTitle, -1, errnoBackup,
                             "createServerSocketNative(): Bind to local socket at path \"" + string(adr.sun_path) + "\" with fd " + to_string(fd) + " failed");
@@ -483,14 +499,20 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_createServerSocketNat
     if (listen(fd, backlog) == -1) {
         int errnoBackup = errno;
         env->ReleaseByteArrayElements(pathArray, path, JNI_ABORT);
-        if (checkJniException(env)) return NULL;
+        if (checkJniException(env)) {
+            close(fd);
+            return NULL;
+        }
         close(fd);
         return getJniResult(env, logTitle, -1, errnoBackup,
                             "createServerSocketNative(): Listen on local socket at path \"" + string(adr.sun_path) + "\" with fd " + to_string(fd) + " failed");
     }
 
     env->ReleaseByteArrayElements(pathArray, path, JNI_ABORT);
-    if (checkJniException(env)) return NULL;
+    if (checkJniException(env)) {
+        close(fd);
+        return NULL;
+    }
 
     // Return success and server socket fd in JniResult.intData field
     return getJniResult(env, logTitle, fd);
