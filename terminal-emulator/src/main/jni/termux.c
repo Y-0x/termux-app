@@ -89,6 +89,13 @@ static int throw_runtime_exception(JNIEnv* env, char const* message)
     return -1;
 }
 
+static void free_string_array(char** strings)
+{
+    if (!strings) return;
+    for (char** tmp = strings; *tmp; ++tmp) free(*tmp);
+    free(strings);
+}
+
 static int create_subprocess(JNIEnv* env,
         char const* cmd,
         char const* cwd,
@@ -198,62 +205,79 @@ JNIEXPORT jint JNICALL Java_com_termux_terminal_JNI_createSubprocess(
 {
     if (!cmd || !cwd) return throw_runtime_exception(env, "Null command or working directory");
 
-    jsize size = args ? (*env)->GetArrayLength(env, args) : 0;
     char** argv = NULL;
+    char** envp = NULL;
+    char* cmd_cwd = NULL;
+    char* cmd_utf8 = NULL;
+    int procId = 0;
+
+    jsize size = args ? (*env)->GetArrayLength(env, args) : 0;
     if (size > 0) {
-        argv = (char**) malloc((size + 1) * sizeof(char*));
-        if (!argv) return throw_runtime_exception(env, "Couldn't allocate argv array");
+        argv = (char**) calloc((size_t) size + 1, sizeof(char*));
+        if (!argv) {
+            throw_runtime_exception(env, "Couldn't allocate argv array");
+            goto fail;
+        }
         for (int i = 0; i < size; ++i) {
             jstring arg_java_string = (jstring) (*env)->GetObjectArrayElement(env, args, i);
-            if (!arg_java_string) return throw_runtime_exception(env, "Null element in argv");
+            if (!arg_java_string) {
+                throw_runtime_exception(env, "Null element in argv");
+                goto fail;
+            }
             char* arg_utf8 = jstring_to_utf8(env, arg_java_string);
             (*env)->DeleteLocalRef(env, arg_java_string);
-            if (!arg_utf8) return throw_runtime_exception(env, "jstring_to_utf8() failed for argv");
+            if (!arg_utf8) {
+                throw_runtime_exception(env, "jstring_to_utf8() failed for argv");
+                goto fail;
+            }
             argv[i] = strdup(arg_utf8);
             free(arg_utf8);
-            if (!argv[i]) return throw_runtime_exception(env, "strdup() failed for argv");
+            if (!argv[i]) {
+                throw_runtime_exception(env, "strdup() failed for argv");
+                goto fail;
+            }
         }
-        argv[size] = NULL;
     }
 
     size = envVars ? (*env)->GetArrayLength(env, envVars) : 0;
-    char** envp = NULL;
     if (size > 0) {
-        envp = (char**) malloc((size + 1) * sizeof(char *));
-        if (!envp) return throw_runtime_exception(env, "malloc() for envp array failed");
+        envp = (char**) calloc((size_t) size + 1, sizeof(char*));
+        if (!envp) {
+            throw_runtime_exception(env, "malloc() for envp array failed");
+            goto fail;
+        }
         for (int i = 0; i < size; ++i) {
             jstring env_java_string = (jstring) (*env)->GetObjectArrayElement(env, envVars, i);
-            if (!env_java_string) return throw_runtime_exception(env, "Null element in environment");
+            if (!env_java_string) {
+                throw_runtime_exception(env, "Null element in environment");
+                goto fail;
+            }
             char* env_utf8 = jstring_to_utf8(env, env_java_string);
             (*env)->DeleteLocalRef(env, env_java_string);
-            if (!env_utf8) return throw_runtime_exception(env, "jstring_to_utf8() failed for env");
+            if (!env_utf8) {
+                throw_runtime_exception(env, "jstring_to_utf8() failed for env");
+                goto fail;
+            }
             envp[i] = strdup(env_utf8);
             free(env_utf8);
-            if (!envp[i]) return throw_runtime_exception(env, "strdup() failed for env");
+            if (!envp[i]) {
+                throw_runtime_exception(env, "strdup() failed for env");
+                goto fail;
+            }
         }
-        envp[size] = NULL;
     }
 
-    int procId = 0;
-    char* cmd_cwd = jstring_to_utf8(env, cwd);
-    char* cmd_utf8 = jstring_to_utf8(env, cmd);
+    cmd_cwd = jstring_to_utf8(env, cwd);
+    cmd_utf8 = jstring_to_utf8(env, cmd);
     if (!cmd_cwd || !cmd_utf8) {
-        free(cmd_cwd);
-        free(cmd_utf8);
-        return throw_runtime_exception(env, "jstring_to_utf8() failed for command or working directory");
+        throw_runtime_exception(env, "jstring_to_utf8() failed for command or working directory");
+        goto fail;
     }
     int ptm = create_subprocess(env, cmd_utf8, cmd_cwd, argv, envp, &procId, rows, columns, cell_width, cell_height);
     free(cmd_cwd);
     free(cmd_utf8);
-
-    if (argv) {
-        for (char** tmp = argv; *tmp; ++tmp) free(*tmp);
-        free(argv);
-    }
-    if (envp) {
-        for (char** tmp = envp; *tmp; ++tmp) free(*tmp);
-        free(envp);
-    }
+    free_string_array(argv);
+    free_string_array(envp);
 
     int* pProcId = (int*) (*env)->GetPrimitiveArrayCritical(env, processIdArray, NULL);
     if (!pProcId) return throw_runtime_exception(env, "JNI call GetPrimitiveArrayCritical(processIdArray, &isCopy) failed");
@@ -262,6 +286,13 @@ JNIEXPORT jint JNICALL Java_com_termux_terminal_JNI_createSubprocess(
     (*env)->ReleasePrimitiveArrayCritical(env, processIdArray, pProcId, 0);
 
     return ptm;
+
+fail:
+    free(cmd_cwd);
+    free(cmd_utf8);
+    free_string_array(argv);
+    free_string_array(envp);
+    return -1;
 }
 
 JNIEXPORT void JNICALL Java_com_termux_terminal_JNI_setPtyWindowSize(JNIEnv* TERMUX_UNUSED(env), jclass TERMUX_UNUSED(clazz), jint fd, jint rows, jint cols, jint cell_width, jint cell_height)
