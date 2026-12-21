@@ -793,7 +793,9 @@ public final class TerminalView extends View {
         } else if (event.isSystem() && (!mClient.shouldBackButtonBeMappedToEscape() || keyCode != KeyEvent.KEYCODE_BACK)) {
             return super.onKeyDown(keyCode, event);
         } else if (event.getAction() == KeyEvent.ACTION_MULTIPLE && keyCode == KeyEvent.KEYCODE_UNKNOWN) {
-            mTermSession.write(event.getCharacters());
+            String characters = event.getCharacters();
+            mTermSession.write(characters);
+            echoInput(characters);
             return true;
         } else if (keyCode == KeyEvent.KEYCODE_LANGUAGE_SWITCH) {
             return super.onKeyDown(keyCode, event);
@@ -975,15 +977,8 @@ public final class TerminalView extends View {
      * The text of keys that send an escape sequence is not shown.
      */
     private void echoInput(String text) {
-        if (mEmulator == null || !mEmulator.isLocalEcho() || text.isEmpty() || text.charAt(0) == 27) return;
-        StringBuilder visible = new StringBuilder();
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (c == '\r') visible.append("\r\n");
-            else if (c == '\t' || (c >= ' ' && c != 127)) visible.append(c);
-        }
-        byte[] bytes = visible.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        mEmulator.append(bytes, bytes.length);
+        if (mEmulator == null || !mEmulator.isLocalEcho() || text == null || text.isEmpty() || text.charAt(0) == 27) return;
+        mEmulator.appendLocalEcho(text);
         onScreenUpdated();
     }
 
