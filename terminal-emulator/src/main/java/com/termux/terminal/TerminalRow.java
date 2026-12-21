@@ -153,17 +153,9 @@ public final class TerminalRow {
         return false;
     }
 
-    /** Returns true if {@code codePoint} belongs to an RTL script or BiDi formatting block. */
+    /** Returns true if {@code codePoint} is right-to-left or a BiDi control, from the Unicode Bidi_Class property. */
     public static boolean isRtlOrBidiCodePoint(int codePoint) {
-        if (codePoint < 0x0590) return false;
-        if (codePoint <= 0x08FF) return true; // Hebrew, Arabic, Syriac, Thaana, NKo, Samaritan, Mandaic, Arabic Ext
-        if (codePoint >= 0x200E && codePoint <= 0x200F) return true; // LRM, RLM
-        if (codePoint >= 0x202A && codePoint <= 0x202E) return true; // LRE..RLO
-        if (codePoint >= 0x2066 && codePoint <= 0x2069) return true; // LRI..PDI
-        if (codePoint >= 0xFB1D && codePoint <= 0xFDFF) return true; // Hebrew & Arabic Presentation Forms-A
-        if (codePoint >= 0xFE70 && codePoint <= 0xFEFF) return true; // Arabic Presentation Forms-B & BOM
-        if (codePoint >= 0x10800 && codePoint <= 0x10FFF) return true; // Historic RTL scripts
-        return codePoint >= 0x1E800 && codePoint <= 0x1EEFF; // Adlam, Mende Kikakui, Arabic Math
+        return UnicodeTables.isRtlOrBidi(UnicodeTables.properties(codePoint));
     }
 
     /** Invalidates cached visual BiDi layout and column maps for this row. */

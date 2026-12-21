@@ -612,11 +612,12 @@ final class UnicodeTables {
         return (properties >> BIDI_CONTROL_SHIFT & 1) != 0;
     }
 
-    /** Tells if a character is right-to-left or a BiDi control, so that a row needs BiDi layout. */
+    /** Tells if a character is right-to-left, a combining mark that can inherit it, or a BiDi control. */
     static boolean isRtlOrBidi(int properties) {
         if (isBidiControl(properties)) return true;
         final int bidiClass = bidiClass(properties);
-        return bidiClass == BIDI_CLASS_R || bidiClass == BIDI_CLASS_AL || bidiClass == BIDI_CLASS_AN;
+        return bidiClass == BIDI_CLASS_R || bidiClass == BIDI_CLASS_AL || bidiClass == BIDI_CLASS_AN
+            || bidiClass == BIDI_CLASS_NSM;
     }
 
 }

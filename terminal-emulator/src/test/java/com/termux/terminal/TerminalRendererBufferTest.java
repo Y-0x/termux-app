@@ -333,6 +333,8 @@ public class TerminalRendererBufferTest extends TestCase {
         assertTrue(TerminalRow.isRtlOrBidiCodePoint(0xFE70)); // Arabic PF-B
         assertTrue(TerminalRow.isRtlOrBidiCodePoint(0x1E900)); // Adlam (SMP RTL)
         assertTrue(TerminalRow.isRtlOrBidiCodePoint(0x1EE00)); // Arabic Math Alphabetic
+        assertTrue(TerminalRow.isRtlOrBidiCodePoint(0x1EF00)); // Right_To_Left default range in Unicode 18.
+        assertTrue(TerminalRow.isRtlOrBidiCodePoint(0x0591)); // Hebrew accent inherits RTL through Bidi_Class NSM.
     }
 
     public void testTerminalRow_copyIntervalPreservesRtlFlagAndInvalidatesCache() {
