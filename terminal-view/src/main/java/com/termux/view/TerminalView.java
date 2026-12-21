@@ -588,14 +588,40 @@ public final class TerminalView extends View {
      * true and 0 if relativeToScroll is false.
      * @return Array with the column and row.
      */
+    /**
+     * Clamp a selection row to the currently visible part of the terminal screen. A long press
+     * event may have been captured before the view was resized, for example while the soft
+     * keyboard was opening, so its row can fall outside the current screen.
+     */
+    public static int clampSelectionRow(int row, int topRow, int screenRows, int activeTranscriptRows) {
+        if (screenRows <= 0) return 0;
+        int minRow = -Math.max(0, activeTranscriptRows);
+        int maxRow = screenRows - 1;
+        int visibleTop = Math.max(minRow, Math.min(0, topRow));
+        int visibleBottom = Math.min(maxRow, topRow + screenRows - 1);
+        if (visibleBottom < visibleTop) visibleBottom = visibleTop;
+        return Math.max(visibleTop, Math.min(visibleBottom, row));
+    }
+
     public int[] getColumnAndRow(MotionEvent event, boolean relativeToScroll) {
         int row = (int) ((event.getY() - mRenderer.mFontLineSpacingAndAscent) / mRenderer.mFontLineSpacing);
-        int logicalRow = row;
-        if (relativeToScroll) {
-            logicalRow += mTopRow;
+        TerminalEmulator emulator = mEmulator;
+        if (emulator == null) {
+            int logicalRow = relativeToScroll ? row + mTopRow : row;
+            return new int[] { 0, logicalRow };
         }
-        int column = mRenderer.translateXToLogicalColumn(mEmulator, event.getX(), logicalRow);
-        return new int[] { column, logicalRow };
+        synchronized (emulator.getLock()) {
+            int screenRows = emulator.mRows;
+            if (screenRows > 0) row = Math.max(0, Math.min(screenRows - 1, row));
+            int logicalRow = relativeToScroll ? row + mTopRow : row;
+            if (relativeToScroll) {
+                TerminalBuffer screen = emulator.getScreen();
+                int activeTranscriptRows = (screen != null) ? screen.getActiveTranscriptRows() : 0;
+                logicalRow = clampSelectionRow(logicalRow, mTopRow, screenRows, activeTranscriptRows);
+            }
+            int column = mRenderer.translateXToLogicalColumn(emulator, event.getX(), logicalRow);
+            return new int[] { column, logicalRow };
+        }
     }
 
     /** Send a single mouse event code to the terminal. */

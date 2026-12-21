@@ -93,11 +93,12 @@ public class TextSelectionCursorController implements CursorController {
     public void setInitialTextSelectionPosition(MotionEvent event) {
         int[] columnAndRow = terminalView.getColumnAndRow(event, true);
         int logicalCol = columnAndRow[0];
-        mSelY1 = mSelY2 = columnAndRow[1];
 
         synchronized (terminalView.mEmulator.getLock()) {
             TerminalBuffer screen = terminalView.mEmulator.getScreen();
             int columns = terminalView.mEmulator.mColumns;
+            mSelY1 = mSelY2 = TerminalView.clampSelectionRow(columnAndRow[1], terminalView.getTopRow(),
+                terminalView.mEmulator.mRows, screen.getActiveTranscriptRows());
             int lStart = logicalCol;
             int lEnd = logicalCol;
             if (!"".equals(screen.getSelectedText(lStart, mSelY1, lStart, mSelY1))) {
