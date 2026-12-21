@@ -28,6 +28,7 @@ import com.termux.shared.termux.settings.properties.TermuxPropertyConstants;
 import com.termux.shared.termux.terminal.io.BellHandler;
 import com.termux.shared.logger.Logger;
 import com.termux.terminal.TerminalColors;
+import com.termux.terminal.TerminalEmulator;
 import com.termux.terminal.TerminalSession;
 import com.termux.terminal.TerminalSessionClient;
 import com.termux.terminal.TextStyle;
@@ -192,8 +193,12 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
         if (!mActivity.isVisible()) return;
 
         String text = ShareUtils.getTextStringFromClipboardIfSet(mActivity, true);
-        if (text != null)
-            mActivity.getTerminalView().mEmulator.paste(text);
+        TerminalEmulator emulator = mActivity.getTerminalView().mEmulator;
+        if (text != null && emulator != null) {
+            synchronized (emulator.getLock()) {
+                emulator.paste(text);
+            }
+        }
     }
 
     @Override
@@ -505,8 +510,11 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
 
             TerminalColors.COLOR_SCHEME.updateWith(props);
             TerminalSession session = mActivity.getCurrentSession();
-            if (session != null && session.getEmulator() != null) {
-                session.getEmulator().mColors.reset();
+            TerminalEmulator emulator = session == null ? null : session.getEmulator();
+            if (emulator != null) {
+                synchronized (emulator.getLock()) {
+                    emulator.mColors.reset();
+                }
             }
             updateBackgroundColor();
 
@@ -520,8 +528,13 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
     public void updateBackgroundColor() {
         if (!mActivity.isVisible()) return;
         TerminalSession session = mActivity.getCurrentSession();
-        if (session != null && session.getEmulator() != null) {
-            mActivity.getWindow().getDecorView().setBackgroundColor(session.getEmulator().mColors.mCurrentColors[TextStyle.COLOR_INDEX_BACKGROUND]);
+        TerminalEmulator emulator = session == null ? null : session.getEmulator();
+        if (emulator != null) {
+            int color;
+            synchronized (emulator.getLock()) {
+                color = emulator.mColors.mCurrentColors[TextStyle.COLOR_INDEX_BACKGROUND];
+            }
+            mActivity.getWindow().getDecorView().setBackgroundColor(color);
         }
     }
 

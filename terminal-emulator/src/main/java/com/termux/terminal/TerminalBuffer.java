@@ -33,6 +33,9 @@ public final class TerminalBuffer {
     private int mActiveTranscriptRows = 0;
     /** The index in the circular buffer where the visible screen starts. */
     private int mScreenFirstRow = 0;
+    /** Snapshot storage is linear and starts at this external row instead of the circular mapping. */
+    private int mSnapshotMinRow;
+    private boolean mIsSnapshot;
 
 
     /**
@@ -73,6 +76,17 @@ public final class TerminalBuffer {
         this(null, columns, totalRows, screenRows);
     }
 
+    private TerminalBuffer(TerminalBuffer source, int totalRows) {
+        mColumns = source.mColumns;
+        mTotalRows = totalRows;
+        mScreenRows = source.mScreenRows;
+        mGraphemeClusters = source.mGraphemeClusters;
+        mLines = new TerminalRow[totalRows];
+        mTerminalBitmaps = new HashMap<>();
+        mTerminalBitmapsLastGC = source.mTerminalBitmapsLastGC;
+        mIsSnapshot = true;
+    }
+
     /**
      * Create a transcript screen.
      *
@@ -99,6 +113,39 @@ public final class TerminalBuffer {
     }
 
 
+
+    /**
+     * Creates an independent copy of the rows visible at {@code topRow} and a few rows above it, so that the view
+     * can render while the parser thread keeps mutating this buffer.
+     */
+    public static TerminalBuffer createRenderSnapshot(TerminalBuffer source, int topRow, int rows, int contextRows) {
+        final int minRow = topRow - Math.max(0, contextRows);
+        final int maxRow = topRow + rows - 1;
+        final int totalRows = maxRow - minRow + 1;
+        TerminalBuffer snapshot = new TerminalBuffer(source, totalRows);
+        snapshot.mSnapshotMinRow = minRow;
+        snapshot.mActiveTranscriptRows = source.mActiveTranscriptRows;
+        final int minValidRow = -source.mActiveTranscriptRows;
+        final int maxValidRow = source.mScreenRows - 1;
+        for (int row = minRow; row <= maxRow; row++) {
+            TerminalRow copy;
+            if (row < minValidRow || row > maxValidRow) {
+                copy = new TerminalRow(source.mColumns, 0);
+                copy.adoptGraphemeClusters(source.mGraphemeClusters);
+            } else {
+                TerminalRow sourceRow = source.mLines[source.externalToInternalRow(row)];
+                if (sourceRow == null) {
+                    copy = new TerminalRow(source.mColumns, 0);
+                    copy.adoptGraphemeClusters(source.mGraphemeClusters);
+                } else {
+                    copy = sourceRow.snapshotCopy();
+                }
+            }
+            snapshot.mLines[row - minRow] = copy;
+        }
+        snapshot.mTerminalBitmaps.putAll(source.mTerminalBitmaps);
+        return snapshot;
+    }
 
     /** Sets DECSET 2027 for the rows that are made from now on and for the rows that can follow it. */
     public void setGraphemeClusters(boolean graphemeClusters) {
@@ -261,6 +308,10 @@ public final class TerminalBuffer {
      * @return The row corresponding to the input argument in the private coordinate system.
      */
     public int externalToInternalRow(int externalRow) {
+        if (mIsSnapshot) {
+            final int index = externalRow - mSnapshotMinRow;
+            return (index >= 0 && index < mLines.length) ? index : -1;
+        }
         if (externalRow < -mActiveTranscriptRows || externalRow > mScreenRows)
             throw new IllegalArgumentException("extRow=" + externalRow + ", mScreenRows=" + mScreenRows + ", mActiveTranscriptRows=" + mActiveTranscriptRows);
         final int internalRow = mScreenFirstRow + externalRow;
@@ -272,7 +323,12 @@ public final class TerminalBuffer {
     }
 
     public boolean getLineWrap(int row) {
-        return mLines[externalToInternalRow(row)].mLineWrap;
+        int internalRow = externalToInternalRow(row);
+        if (mIsSnapshot) {
+            if (internalRow < 0 || internalRow >= mLines.length || mLines[internalRow] == null) return false;
+            return mLines[internalRow].mLineWrap;
+        }
+        return mLines[internalRow].mLineWrap;
     }
 
     public void clearLineWrap(int row) {
@@ -560,6 +616,14 @@ public final class TerminalBuffer {
     }
 
     public TerminalRow allocateFullLineIfNecessary(int row) {
+        if (mIsSnapshot) {
+            if (row < 0 || row >= mLines.length) return null;
+            if (mLines[row] == null) {
+                TerminalRow newRow = newRow(mColumns, 0);
+                mLines[row] = newRow;
+            }
+            return mLines[row];
+        }
         return (mLines[row] == null) ? (mLines[row] = newRow(mColumns, 0)) : mLines[row];
     }
 

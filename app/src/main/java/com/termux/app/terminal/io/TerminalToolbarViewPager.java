@@ -68,7 +68,14 @@ public class TerminalToolbarViewPager {
                     TerminalSession session = mActivity.getCurrentSession();
                     if (session != null) {
                         if (session.isRunning()) {
-                            if (session.getEmulator() == null || !session.getEmulator().isKeyboardLocked()) {
+                            com.termux.terminal.TerminalEmulator emulator = session.getEmulator();
+                            boolean keyboardLocked = false;
+                            if (emulator != null) {
+                                synchronized (emulator.getLock()) {
+                                    keyboardLocked = emulator.isKeyboardLocked();
+                                }
+                            }
+                            if (emulator == null || !keyboardLocked) {
                                 String textToSend = editText.getText().toString();
                                 if (textToSend.length() == 0) textToSend = "\r";
                                 session.write(textToSend);

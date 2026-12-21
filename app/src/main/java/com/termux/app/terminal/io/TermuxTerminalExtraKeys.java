@@ -98,8 +98,14 @@ public class TermuxTerminalExtraKeys extends TerminalExtraKeys {
                 mTermuxTerminalSessionActivityClient.onPasteTextFromClipboard(null);
         }  else if ("SCROLL".equals(key)) {
             TerminalView terminalView = mTermuxTerminalViewClient.getActivity().getTerminalView();
-            if (terminalView != null && terminalView.mEmulator != null)
-                terminalView.mEmulator.toggleAutoScrollDisabled();
+            if (terminalView != null) {
+                com.termux.terminal.TerminalEmulator emulator = terminalView.mEmulator;
+                if (emulator != null) {
+                    synchronized (emulator.getLock()) {
+                        emulator.toggleAutoScrollDisabled();
+                    }
+                }
+            }
         } else {
             super.onTerminalExtraKeyButtonClick(view, key, ctrlDown, altDown, shiftDown, fnDown);
         }

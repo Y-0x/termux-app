@@ -2,11 +2,15 @@ package com.termux.terminal;
 
 import android.annotation.SuppressLint;
 import android.os.Handler;
+import android.os.Looper;
 import android.os.Message;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
 import android.system.StructPollfd;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import java.io.File;
 import java.io.FileDescriptor;
@@ -33,11 +37,13 @@ public final class TerminalSession extends TerminalOutput {
     private static final int MSG_NEW_INPUT = 1;
     private static final int MSG_PROCESS_EXITED = 4;
     private static final int MSG_INPUT_EOF = 5;
+    private static final int MSG_PARSER_DONE = 6;
 
     /** Set on the main thread when the waiter saw the shell exit; the session ends after the pty output is drained. */
     private boolean mProcessExited;
     private int mPendingExitCode;
     private boolean mInputEof;
+    private boolean mParserDone;
     private boolean mSessionFinished;
     /** Set by the waiter thread and read by the pty reader to drain output without waiting for every slave fd to close. */
     private volatile boolean mProcessExitSignalled;
@@ -47,11 +53,11 @@ public final class TerminalSession extends TerminalOutput {
 
     public final String mHandle = UUID.randomUUID().toString();
 
-    TerminalEmulator mEmulator;
+    volatile TerminalEmulator mEmulator;
 
     /**
-     * A queue written to from a separate thread when the process outputs, and read by main thread to process by
-     * terminal emulator.
+     * A queue written to by the pty reader thread when the process outputs and read by the parser thread, which
+     * feeds it to the terminal emulator.
      */
     final ByteQueue mProcessToTerminalIOQueue = new ByteQueue(64 * 1024);
     /**
@@ -63,7 +69,10 @@ public final class TerminalSession extends TerminalOutput {
     private final byte[] mUtf8InputBuffer = new byte[5];
 
     /** Callback which gets notified when a session finishes or changes title. */
-    TerminalSessionClient mClient;
+    volatile TerminalSessionClient mClient;
+
+    /** Client proxy passed to the emulator so its callbacks can be marshalled to the main thread. */
+    private final TerminalSessionClient mEmulatorClient = new EmulatorClient();
 
     /** The pid of the shell process. 0 if not started and -1 if finished running. */
     int mShellPid;
@@ -108,22 +117,29 @@ public final class TerminalSession extends TerminalOutput {
         mClient = client;
 
         if (mEmulator != null)
-            mEmulator.updateTerminalSessionClient(client);
+            mEmulator.updateTerminalSessionClient(mEmulatorClient);
     }
 
     /** Inform the attached pty of the new size and reflow or initialize the emulator. */
     public void updateSize(int columns, int rows, int cellWidthPixels, int cellHeightPixels) {
-        if (mEmulator == null) {
+        TerminalEmulator emulator = mEmulator;
+        if (emulator == null) {
             initializeEmulator(columns, rows, cellWidthPixels, cellHeightPixels);
         } else {
-            JNI.setPtyWindowSize(mTerminalFileDescriptor, rows, mEmulator.effectiveColumns(columns), cellWidthPixels, cellHeightPixels);
-            mEmulator.resize(columns, rows, cellWidthPixels, cellHeightPixels);
+            synchronized (emulator.getLock()) {
+                JNI.setPtyWindowSize(mTerminalFileDescriptor, rows, emulator.effectiveColumns(columns), cellWidthPixels, cellHeightPixels);
+                emulator.resize(columns, rows, cellWidthPixels, cellHeightPixels);
+            }
         }
     }
 
     /** The terminal title as set through escape sequences or null if none set. */
     public String getTitle() {
-        return (mEmulator == null) ? null : mEmulator.getTitle();
+        TerminalEmulator emulator = mEmulator;
+        if (emulator == null) return null;
+        synchronized (emulator.getLock()) {
+            return emulator.getTitle();
+        }
     }
 
     /**
@@ -133,7 +149,7 @@ public final class TerminalSession extends TerminalOutput {
      * @param rows    The number of rows in the terminal window.
      */
     public void initializeEmulator(int columns, int rows, int cellWidthPixels, int cellHeightPixels) {
-        mEmulator = new TerminalEmulator(this, columns, rows, cellWidthPixels, cellHeightPixels, mTranscriptRows, mClient);
+        mEmulator = new TerminalEmulator(this, columns, rows, cellWidthPixels, cellHeightPixels, mTranscriptRows, mEmulatorClient);
 
         int[] processId = new int[1];
         mTerminalFileDescriptor = JNI.createSubprocess(mShellPath, mCwd, mArgs, mEnv, processId, rows, columns, cellWidthPixels, cellHeightPixels);
@@ -161,7 +177,6 @@ public final class TerminalSession extends TerminalOutput {
                                 int read = termIn.read(buffer);
                                 if (read <= 0) return;
                                 if (!mProcessToTerminalIOQueue.write(buffer, 0, read)) return;
-                                mMainThreadHandler.sendEmptyMessage(MSG_NEW_INPUT);
                             }
                         }
                     } else {
@@ -187,7 +202,6 @@ public final class TerminalSession extends TerminalOutput {
                                     int read = Os.read(terminalFileDescriptorWrapped, buffer, 0, buffer.length);
                                     if (read <= 0) return;
                                     if (!mProcessToTerminalIOQueue.write(buffer, 0, read)) return;
-                                    mMainThreadHandler.sendEmptyMessage(MSG_NEW_INPUT);
                                 }
                                 return;
                             }
@@ -195,14 +209,39 @@ public final class TerminalSession extends TerminalOutput {
                                 int read = Os.read(terminalFileDescriptorWrapped, buffer, 0, buffer.length);
                                 if (read <= 0) return;
                                 if (!mProcessToTerminalIOQueue.write(buffer, 0, read)) return;
-                                mMainThreadHandler.sendEmptyMessage(MSG_NEW_INPUT);
                             }
                         }
                     }
                 } catch (Exception e) {
                     // Ignore, just shutting down.
                 } finally {
+                    mProcessToTerminalIOQueue.close();
                     mMainThreadHandler.sendEmptyMessage(MSG_INPUT_EOF);
+                }
+            }
+        }.start();
+
+        new Thread("TermSessionParser[pid=" + mShellPid + "]") {
+            @Override
+            public void run() {
+                final byte[] buffer = new byte[64 * 1024];
+                try {
+                    while (true) {
+                        int bytesRead = mProcessToTerminalIOQueue.read(buffer, true);
+                        if (bytesRead == -1) return;
+                        if (bytesRead == 0) continue;
+                        TerminalEmulator emulator = mEmulator;
+                        if (emulator == null) return;
+                        synchronized (emulator.getLock()) {
+                            emulator.append(buffer, bytesRead);
+                        }
+                        mMainThreadHandler.removeMessages(MSG_NEW_INPUT);
+                        mMainThreadHandler.sendEmptyMessage(MSG_NEW_INPUT);
+                    }
+                } catch (Exception e) {
+                    Logger.logWarn(mClient, LOG_TAG, "Terminal parser failed: " + e.getMessage());
+                } finally {
+                    mMainThreadHandler.sendEmptyMessage(MSG_PARSER_DONE);
                 }
             }
         }.start();
@@ -294,7 +333,12 @@ public final class TerminalSession extends TerminalOutput {
 
     /** Reset state for terminal emulator state. */
     public void reset() {
-        mEmulator.reset();
+        TerminalEmulator emulator = mEmulator;
+        if (emulator != null) {
+            synchronized (emulator.getLock()) {
+                emulator.reset();
+            }
+        }
         notifyScreenUpdate();
     }
 
@@ -359,9 +403,14 @@ public final class TerminalSession extends TerminalOutput {
         }
     }
 
+    private void runOnMain(Runnable runnable) {
+        if (Looper.myLooper() == Looper.getMainLooper()) runnable.run();
+        else mMainThreadHandler.post(runnable);
+    }
+
     @Override
     public void titleChanged(String oldTitle, String newTitle) {
-        mClient.onTitleChanged(this);
+        runOnMain(() -> mClient.onTitleChanged(TerminalSession.this));
     }
 
     public synchronized boolean isRunning() {
@@ -375,22 +424,22 @@ public final class TerminalSession extends TerminalOutput {
 
     @Override
     public void onCopyTextToClipboard(String text) {
-        mClient.onCopyTextToClipboard(this, text);
+        runOnMain(() -> mClient.onCopyTextToClipboard(TerminalSession.this, text));
     }
 
     @Override
     public void onPasteTextFromClipboard() {
-        mClient.onPasteTextFromClipboard(this);
+        runOnMain(() -> mClient.onPasteTextFromClipboard(TerminalSession.this));
     }
 
     @Override
     public void onBell() {
-        mClient.onBell(this);
+        runOnMain(() -> mClient.onBell(TerminalSession.this));
     }
 
     @Override
     public void onColorsChanged() {
-        mClient.onColorsChanged(this);
+        runOnMain(() -> mClient.onColorsChanged(TerminalSession.this));
     }
 
     @Override
@@ -442,24 +491,102 @@ public final class TerminalSession extends TerminalOutput {
         return result;
     }
 
+    /**
+     * Client proxy for the emulator, whose parser runs on its own thread. UI callbacks are posted to the main
+     * thread while the parser and logging methods are called directly.
+     */
+    private final class EmulatorClient implements TerminalSessionClient {
+        @Override
+        public void onTextChanged(@NonNull TerminalSession changedSession) {
+            mClient.onTextChanged(changedSession);
+        }
+
+        @Override
+        public void onTitleChanged(@NonNull TerminalSession changedSession) {
+            mClient.onTitleChanged(changedSession);
+        }
+
+        @Override
+        public void onSessionFinished(@NonNull TerminalSession finishedSession) {
+            mClient.onSessionFinished(finishedSession);
+        }
+
+        @Override
+        public void onCopyTextToClipboard(@NonNull TerminalSession session, String text) {
+            mClient.onCopyTextToClipboard(session, text);
+        }
+
+        @Override
+        public void onPasteTextFromClipboard(@Nullable TerminalSession session) {
+            mClient.onPasteTextFromClipboard(session);
+        }
+
+        @Override
+        public void onBell(@NonNull TerminalSession session) {
+            mClient.onBell(session);
+        }
+
+        @Override
+        public void onColorsChanged(@NonNull TerminalSession session) {
+            mClient.onColorsChanged(session);
+        }
+
+        @Override
+        public void onTerminalCursorStateChange(boolean state) {
+            runOnMain(() -> mClient.onTerminalCursorStateChange(state));
+        }
+
+        @Override
+        public void setTerminalShellPid(@NonNull TerminalSession session, int pid) {
+            mClient.setTerminalShellPid(session, pid);
+        }
+
+        @Override
+        public Integer getTerminalCursorStyle() {
+            return mClient.getTerminalCursorStyle();
+        }
+
+        @Override
+        public void logError(String tag, String message) {
+            mClient.logError(tag, message);
+        }
+
+        @Override
+        public void logWarn(String tag, String message) {
+            mClient.logWarn(tag, message);
+        }
+
+        @Override
+        public void logInfo(String tag, String message) {
+            mClient.logInfo(tag, message);
+        }
+
+        @Override
+        public void logDebug(String tag, String message) {
+            mClient.logDebug(tag, message);
+        }
+
+        @Override
+        public void logVerbose(String tag, String message) {
+            mClient.logVerbose(tag, message);
+        }
+
+        @Override
+        public void logStackTraceWithMessage(String tag, String message, Exception e) {
+            mClient.logStackTraceWithMessage(tag, message, e);
+        }
+
+        @Override
+        public void logStackTrace(String tag, Exception e) {
+            mClient.logStackTrace(tag, e);
+        }
+    }
+
     @SuppressLint("HandlerLeak")
     class MainThreadHandler extends Handler {
 
-        final byte[] mReceiveBuffer = new byte[64 * 1024];
-
-        private void drainProcessOutput() {
-            boolean appended = false;
-            int bytesRead;
-            while ((bytesRead = mProcessToTerminalIOQueue.read(mReceiveBuffer, false)) > 0) {
-                mEmulator.append(mReceiveBuffer, bytesRead);
-                appended = true;
-            }
-            if (appended) notifyScreenUpdate();
-        }
-
         private void finishSessionWhenReady() {
-            if (mSessionFinished || !mProcessExited || !mInputEof) return;
-            drainProcessOutput();
+            if (mSessionFinished || !mProcessExited || !mInputEof || !mParserDone) return;
             mSessionFinished = true;
 
             final int exitCode = mPendingExitCode;
@@ -476,7 +603,12 @@ public final class TerminalSession extends TerminalOutput {
             exitDescription += " - press Enter]";
 
             byte[] bytesToWrite = exitDescription.getBytes(StandardCharsets.UTF_8);
-            mEmulator.append(bytesToWrite, bytesToWrite.length);
+            TerminalEmulator emulator = mEmulator;
+            if (emulator != null) {
+                synchronized (emulator.getLock()) {
+                    emulator.append(bytesToWrite, bytesToWrite.length);
+                }
+            }
             notifyScreenUpdate();
 
             mClient.onSessionFinished(TerminalSession.this);
@@ -486,20 +618,22 @@ public final class TerminalSession extends TerminalOutput {
         public void handleMessage(Message msg) {
             if (mSessionFinished || mEmulator == null) return;
             if (msg.what == MSG_NEW_INPUT) {
-                drainProcessOutput();
-                finishSessionWhenReady();
+                notifyScreenUpdate();
                 return;
             }
             if (msg.what == MSG_PROCESS_EXITED) {
                 mProcessExited = true;
                 mPendingExitCode = (Integer) msg.obj;
-                drainProcessOutput();
                 finishSessionWhenReady();
                 return;
             }
             if (msg.what == MSG_INPUT_EOF) {
                 mInputEof = true;
-                drainProcessOutput();
+                finishSessionWhenReady();
+                return;
+            }
+            if (msg.what == MSG_PARSER_DONE) {
+                mParserDone = true;
                 finishSessionWhenReady();
             }
         }

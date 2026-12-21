@@ -259,6 +259,14 @@ public final class TerminalEmulator {
     /** The current screen buffer, pointing at either {@link #mMainBuffer} or {@link #mAltBuffer}. */
     private TerminalBuffer mScreen;
 
+    /** Guards the emulator state between the output parser thread and the UI thread. */
+    private final Object mLock = new Object();
+
+    /** The lock that must be held while reading terminal state from another thread. */
+    public Object getLock() {
+        return mLock;
+    }
+
     /** The terminal session this emulator is bound to. */
     private final TerminalOutput mSession;
 
@@ -821,6 +829,17 @@ public final class TerminalEmulator {
         mScreen.resize(mColumns, mRows, newTotalRows, cursor, getStyle(), isAlternateBufferActive());
         mCursorCol = cursor[0];
         mCursorRow = cursor[1];
+    }
+
+    /** Creates a consistent copy of the state the view needs to draw one frame. */
+    public TerminalRenderSnapshot createRenderSnapshot(int topRow) {
+        synchronized (mLock) {
+            if (mScreen == null) return null;
+            TerminalBuffer snapshotScreen = TerminalBuffer.createRenderSnapshot(mScreen, topRow, mRows, 32);
+            return new TerminalRenderSnapshot(mRows, mColumns, mCursorCol, mCursorRow, mCursorStyle,
+                    isReverseVideo(), shouldCursorBeVisible(), isAlternateBufferActive(),
+                    Arrays.copyOf(mColors.mCurrentColors, mColors.mCurrentColors.length), snapshotScreen);
+        }
     }
 
     public int getCursorRow() {

@@ -11,6 +11,7 @@ import android.os.Build;
 
 import com.termux.terminal.TerminalBuffer;
 import com.termux.terminal.TerminalEmulator;
+import com.termux.terminal.TerminalRenderSnapshot;
 import com.termux.terminal.TerminalRow;
 import com.termux.terminal.TextStyle;
 import com.termux.terminal.WcWidth;
@@ -787,19 +788,27 @@ public final class TerminalRenderer {
         mQueuedRunCount = 0;
     }
 
-    /** Renders the terminal into {@code canvas}, starting at {@code topRow} with an optional selection range. */
-    public final void render(TerminalEmulator mEmulator, Canvas canvas, int topRow,
+    /** Renders a live emulator by taking a snapshot first. */
+    public final void render(TerminalEmulator emulator, Canvas canvas, int topRow,
                              int selectionY1, int selectionY2, int selectionX1, int selectionX2) {
-        final boolean reverseVideo = mEmulator.isReverseVideo();
-        final int endRow = topRow + mEmulator.mRows;
-        final int columns = mEmulator.mColumns;
-        final int cursorCol = mEmulator.getCursorCol();
-        final int cursorRow = mEmulator.getCursorRow();
-        final boolean cursorVisible = mEmulator.shouldCursorBeVisible();
-        final TerminalBuffer screen = mEmulator.getScreen();
-        final int[] palette = mEmulator.mColors.mCurrentColors;
-        final int cursorShape = mEmulator.getCursorStyle();
-        final boolean altBuffer = mEmulator.isAlternateBufferActive();
+        if (emulator == null) return;
+        TerminalRenderSnapshot snapshot = emulator.createRenderSnapshot(topRow);
+        if (snapshot != null) render(snapshot, canvas, topRow, selectionY1, selectionY2, selectionX1, selectionX2);
+    }
+
+    /** Renders the terminal into {@code canvas}, starting at {@code topRow} with an optional selection range. */
+    public final void render(TerminalRenderSnapshot snapshot, Canvas canvas, int topRow,
+                             int selectionY1, int selectionY2, int selectionX1, int selectionX2) {
+        final boolean reverseVideo = snapshot.reverseVideo;
+        final int endRow = topRow + snapshot.rows;
+        final int columns = snapshot.columns;
+        final int cursorCol = snapshot.cursorCol;
+        final int cursorRow = snapshot.cursorRow;
+        final boolean cursorVisible = snapshot.cursorVisible;
+        final TerminalBuffer screen = snapshot.screen;
+        final int[] palette = snapshot.palette;
+        final int cursorShape = snapshot.cursorStyle;
+        final boolean altBuffer = snapshot.alternateBuffer;
 
         if (reverseVideo) {
             canvas.drawColor(palette[TextStyle.COLOR_INDEX_FOREGROUND], PorterDuff.Mode.SRC);
@@ -2270,52 +2279,57 @@ public final class TerminalRenderer {
     }
 
     private BidiLayout resolveRowLayoutForQuery(TerminalEmulator mEmulator, int row) {
-        if (mEmulator == null || mEmulator.mColumns <= 0) return null;
-        TerminalBuffer screen = mEmulator.getScreen();
-        if (screen == null || row < -screen.getActiveTranscriptRows() || row >= mEmulator.mRows) return null;
+        if (mEmulator == null) return null;
+        synchronized (mEmulator.getLock()) {
+            if (mEmulator.mColumns <= 0) return null;
+            TerminalBuffer screen = mEmulator.getScreen();
+            if (screen == null || row < -screen.getActiveTranscriptRows() || row >= mEmulator.mRows) return null;
 
-        int internalRow = screen.externalToInternalRow(row);
-        if (internalRow < 0 || internalRow >= screen.getActiveRows()) return null;
+            int internalRow = screen.externalToInternalRow(row);
+            if (internalRow < 0 || internalRow >= screen.getActiveRows()) return null;
 
-        TerminalRow rowObject = screen.allocateFullLineIfNecessary(internalRow);
-        if (rowObject == null) return null;
+            TerminalRow rowObject = screen.allocateFullLineIfNecessary(internalRow);
+            if (rowObject == null) return null;
 
-        int inheritedCtx = BidiLayout.resolveInheritedContext(screen, row, mEmulator.mColumns);
-        byte inheritedDir = (byte) (inheritedCtx & BidiLayout.INHERITED_DIR_MASK);
-        boolean inheritedPrompt = (inheritedCtx & BidiLayout.INHERITED_PROMPT_FLAG) != 0;
-        if (!rowObject.mMayContainRtlOrBidi && inheritedDir != BidiLayout.DIR_RTL) {
-            return null;
-        }
-
-        if (rowObject.mCachedBidiLayout instanceof BidiLayout) {
-            BidiLayout cached = (BidiLayout) rowObject.mCachedBidiLayout;
-            if (cached.inputParagraphDirection == inheritedDir
-                    && cached.inputParagraphStartsWithPrompt == inheritedPrompt
-                    && cached.visualToLogical.length == mEmulator.mColumns) {
-                return cached;
+            int inheritedCtx = BidiLayout.resolveInheritedContext(screen, row, mEmulator.mColumns);
+            byte inheritedDir = (byte) (inheritedCtx & BidiLayout.INHERITED_DIR_MASK);
+            boolean inheritedPrompt = (inheritedCtx & BidiLayout.INHERITED_PROMPT_FLAG) != 0;
+            if (!rowObject.mMayContainRtlOrBidi && inheritedDir != BidiLayout.DIR_RTL) {
+                return null;
             }
-        }
 
-        return BidiLayout.build(rowObject, mEmulator.mColumns, -1, false,
-                -1, -1, -1, -1, row, false, inheritedDir, inheritedPrompt);
+            if (rowObject.mCachedBidiLayout instanceof BidiLayout) {
+                BidiLayout cached = (BidiLayout) rowObject.mCachedBidiLayout;
+                if (cached.inputParagraphDirection == inheritedDir
+                        && cached.inputParagraphStartsWithPrompt == inheritedPrompt
+                        && cached.visualToLogical.length == mEmulator.mColumns) {
+                    return cached;
+                }
+            }
+
+            return BidiLayout.build(rowObject, mEmulator.mColumns, -1, false,
+                    -1, -1, -1, -1, row, false, inheritedDir, inheritedPrompt);
+        }
     }
 
     public int translateVisualToLogicalColumn(TerminalEmulator mEmulator, int visualCol, int row) {
         if (visualCol < 0) return 0;
-        if (mEmulator == null || visualCol >= mEmulator.mColumns) {
-            return (mEmulator != null) ? mEmulator.mColumns : Math.max(0, visualCol);
+        if (mEmulator == null) return visualCol;
+        synchronized (mEmulator.getLock()) {
+            if (visualCol >= mEmulator.mColumns) return mEmulator.mColumns;
+            BidiLayout layout = resolveRowLayoutForQuery(mEmulator, row);
+            return (layout != null) ? layout.visualToLogical[visualCol] : visualCol;
         }
-        BidiLayout layout = resolveRowLayoutForQuery(mEmulator, row);
-        return (layout != null) ? layout.visualToLogical[visualCol] : visualCol;
     }
 
     public int translateLogicalToVisualColumn(TerminalEmulator mEmulator, int logicalCol, int row) {
         if (logicalCol < 0) return 0;
-        if (mEmulator == null || logicalCol >= mEmulator.mColumns) {
-            return (mEmulator != null) ? mEmulator.mColumns : Math.max(0, logicalCol);
+        if (mEmulator == null) return logicalCol;
+        synchronized (mEmulator.getLock()) {
+            if (logicalCol >= mEmulator.mColumns) return mEmulator.mColumns;
+            BidiLayout layout = resolveRowLayoutForQuery(mEmulator, row);
+            return (layout != null) ? layout.logicalToVisual[logicalCol] : logicalCol;
         }
-        BidiLayout layout = resolveRowLayoutForQuery(mEmulator, row);
-        return (layout != null) ? layout.logicalToVisual[logicalCol] : logicalCol;
     }
 
     public int translateXToVisualColumn(TerminalEmulator mEmulator, float x, int row) {
@@ -2323,58 +2337,73 @@ public final class TerminalRenderer {
     }
 
     public int translateXToVisualColumn(TerminalEmulator mEmulator, float x, int row, boolean clampToActive) {
-        if (mEmulator == null || mEmulator.mColumns <= 0) return 0;
-        int columns = mEmulator.mColumns;
-        BidiLayout layout = resolveRowLayoutForQuery(mEmulator, row);
-        if (layout == null) {
-            int col = (mFontWidth > 0f) ? (int) (x / mFontWidth) : 0;
-            return Math.max(0, Math.min(columns - 1, col));
+        if (mEmulator == null) return 0;
+        synchronized (mEmulator.getLock()) {
+            if (mEmulator.mColumns <= 0) return 0;
+            int columns = mEmulator.mColumns;
+            BidiLayout layout = resolveRowLayoutForQuery(mEmulator, row);
+            if (layout == null) {
+                int col = (mFontWidth > 0f) ? (int) (x / mFontWidth) : 0;
+                return Math.max(0, Math.min(columns - 1, col));
+            }
+            BidiLayout.PixelGeometry geo = ensureRowPixelGeometry(layout, columns, mEmulator.isAlternateBufferActive());
+            return geo.findVisualColAtX(x, clampToActive, layout.trimmedActiveLength);
         }
-        BidiLayout.PixelGeometry geo = ensureRowPixelGeometry(layout, columns, mEmulator.isAlternateBufferActive());
-        return geo.findVisualColAtX(x, clampToActive, layout.trimmedActiveLength);
     }
 
     public int translateXToLogicalColumn(TerminalEmulator mEmulator, float x, int row) {
-        if (mEmulator == null || mEmulator.mColumns <= 0) return 0;
-        int columns = mEmulator.mColumns;
-        BidiLayout layout = resolveRowLayoutForQuery(mEmulator, row);
-        if (layout == null) {
-            int col = (mFontWidth > 0f) ? (int) (x / mFontWidth) : 0;
-            return Math.max(0, Math.min(columns - 1, col));
+        if (mEmulator == null) return 0;
+        synchronized (mEmulator.getLock()) {
+            if (mEmulator.mColumns <= 0) return 0;
+            int columns = mEmulator.mColumns;
+            BidiLayout layout = resolveRowLayoutForQuery(mEmulator, row);
+            if (layout == null) {
+                int col = (mFontWidth > 0f) ? (int) (x / mFontWidth) : 0;
+                return Math.max(0, Math.min(columns - 1, col));
+            }
+            BidiLayout.PixelGeometry geo = ensureRowPixelGeometry(layout, columns, mEmulator.isAlternateBufferActive());
+            int vCol = geo.findVisualColAtX(x, false, layout.trimmedActiveLength);
+            return layout.visualToLogical[vCol];
         }
-        BidiLayout.PixelGeometry geo = ensureRowPixelGeometry(layout, columns, mEmulator.isAlternateBufferActive());
-        int vCol = geo.findVisualColAtX(x, false, layout.trimmedActiveLength);
-        return layout.visualToLogical[vCol];
     }
 
     public float getVisualColumnLeftX(TerminalEmulator mEmulator, int visualCol, int row) {
-        if (mEmulator == null || mEmulator.mColumns <= 0 || visualCol < 0) return 0f;
-        int columns = mEmulator.mColumns;
-        if (visualCol >= columns) return columns * mFontWidth;
-        BidiLayout layout = resolveRowLayoutForQuery(mEmulator, row);
-        if (layout == null) return visualCol * mFontWidth;
-        BidiLayout.PixelGeometry geo = ensureRowPixelGeometry(layout, columns, mEmulator.isAlternateBufferActive());
-        return geo.visLeft[visualCol];
+        if (mEmulator == null || visualCol < 0) return 0f;
+        synchronized (mEmulator.getLock()) {
+            if (mEmulator.mColumns <= 0) return 0f;
+            int columns = mEmulator.mColumns;
+            if (visualCol >= columns) return columns * mFontWidth;
+            BidiLayout layout = resolveRowLayoutForQuery(mEmulator, row);
+            if (layout == null) return visualCol * mFontWidth;
+            BidiLayout.PixelGeometry geo = ensureRowPixelGeometry(layout, columns, mEmulator.isAlternateBufferActive());
+            return geo.visLeft[visualCol];
+        }
     }
 
     public float getVisualColumnRightX(TerminalEmulator mEmulator, int visualCol, int row) {
-        if (mEmulator == null || mEmulator.mColumns <= 0 || visualCol < 0) return 0f;
-        int columns = mEmulator.mColumns;
-        if (visualCol >= columns) return columns * mFontWidth;
-        BidiLayout layout = resolveRowLayoutForQuery(mEmulator, row);
-        if (layout == null) return (visualCol + 1) * mFontWidth;
-        BidiLayout.PixelGeometry geo = ensureRowPixelGeometry(layout, columns, mEmulator.isAlternateBufferActive());
-        return geo.visRight[visualCol];
+        if (mEmulator == null || visualCol < 0) return 0f;
+        synchronized (mEmulator.getLock()) {
+            if (mEmulator.mColumns <= 0) return 0f;
+            int columns = mEmulator.mColumns;
+            if (visualCol >= columns) return columns * mFontWidth;
+            BidiLayout layout = resolveRowLayoutForQuery(mEmulator, row);
+            if (layout == null) return (visualCol + 1) * mFontWidth;
+            BidiLayout.PixelGeometry geo = ensureRowPixelGeometry(layout, columns, mEmulator.isAlternateBufferActive());
+            return geo.visRight[visualCol];
+        }
     }
 
     public float getLogicalColumnLeftX(TerminalEmulator mEmulator, int logicalCol, int row) {
-        if (mEmulator == null || mEmulator.mColumns <= 0 || logicalCol < 0) return 0f;
-        int columns = mEmulator.mColumns;
-        if (logicalCol >= columns) return columns * mFontWidth;
-        BidiLayout layout = resolveRowLayoutForQuery(mEmulator, row);
-        if (layout == null) return logicalCol * mFontWidth;
-        BidiLayout.PixelGeometry geo = ensureRowPixelGeometry(layout, columns, mEmulator.isAlternateBufferActive());
-        int vCol = layout.logicalToVisual[logicalCol];
-        return geo.visLeft[vCol];
+        if (mEmulator == null || logicalCol < 0) return 0f;
+        synchronized (mEmulator.getLock()) {
+            if (mEmulator.mColumns <= 0) return 0f;
+            int columns = mEmulator.mColumns;
+            if (logicalCol >= columns) return columns * mFontWidth;
+            BidiLayout layout = resolveRowLayoutForQuery(mEmulator, row);
+            if (layout == null) return logicalCol * mFontWidth;
+            BidiLayout.PixelGeometry geo = ensureRowPixelGeometry(layout, columns, mEmulator.isAlternateBufferActive());
+            int vCol = layout.logicalToVisual[logicalCol];
+            return geo.visLeft[vCol];
+        }
     }
 }

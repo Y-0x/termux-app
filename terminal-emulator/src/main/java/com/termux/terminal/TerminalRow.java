@@ -173,6 +173,26 @@ public final class TerminalRow {
         clear(style);
     }
 
+    /** Returns an independent copy for an immutable render snapshot. */
+    TerminalRow snapshotCopy() {
+        TerminalRow copy = new TerminalRow(mColumns, TextStyle.NORMAL);
+        copy.mText = Arrays.copyOf(mText, mText.length);
+        copy.mSpaceUsed = mSpaceUsed;
+        System.arraycopy(mStyle, 0, copy.mStyle, 0, mStyle.length);
+        copy.mLineWrap = mLineWrap;
+        copy.mHasNonOneWidthOrSurrogateChars = mHasNonOneWidthOrSurrogateChars;
+        copy.mMayContainRtlOrBidi = mMayContainRtlOrBidi;
+        copy.mHasTerminalBitmap = mHasTerminalBitmap;
+        copy.mUnderlineSlotColors = mUnderlineSlotColors == null ? null : Arrays.copyOf(mUnderlineSlotColors, mUnderlineSlotColors.length);
+        copy.mGraphemeClusters = mGraphemeClusters;
+        copy.mHasPrependCharacter = mHasPrependCharacter;
+        copy.mHasClusteringCharacters = mHasClusteringCharacters;
+        copy.mCachedBidiLayout = null;
+        copy.mLogicalToVisual = null;
+        copy.mVisualToLogical = null;
+        return copy;
+    }
+
     /**
      * Copies cells, also inside one row. A copy inside one row reads the old text and the old styles from a snapshot,
      * because the cells that were already written must not change what is read later.
