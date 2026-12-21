@@ -1,6 +1,33 @@
 apply plugin: 'com.android.library'
 apply plugin: 'maven-publish'
 
+// UnicodeTables.java is committed, so builds do not need python3 or the network. Regenerate it only on demand with
+// ./gradlew :terminal-emulator:updateUnicodeTables, which uses the pinned Unicode version from the generator.
+def unicodeTables = file('src/main/java/com/termux/terminal/UnicodeTables.java')
+def unicodeGenerator = new File(rootProject.projectDir, 'tools/unicode/generate_unicode.py')
+
+tasks.register('updateUnicodeTables', Exec) {
+    group = 'unicode'
+    description = 'Regenerates UnicodeTables.java from the pinned Unicode data files.'
+    workingDir rootProject.projectDir
+    commandLine 'python3', 'tools/unicode/generate_unicode.py'
+}
+
+tasks.register('checkUnicodeTables', Exec) {
+    group = 'unicode'
+    description = 'Checks that the committed UnicodeTables.java matches the generator and its data.'
+    workingDir rootProject.projectDir
+    commandLine 'python3', 'tools/unicode/generate_unicode.py', '--check'
+}
+
+tasks.named('preBuild') {
+    doFirst {
+        if (!unicodeTables.exists()) {
+            throw new GradleException('Missing ' + unicodeTables + ', restore it with git or run ./gradlew :terminal-emulator:updateUnicodeTables.')
+        }
+    }
+}
+
 android {
     namespace "com.termux.emulator"
 

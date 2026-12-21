@@ -9,9 +9,9 @@ Only the Python standard library is used.
 
 Usage, from the project root:
 
-    python3 tools/unicode/generate_unicode.py               # latest Unicode, write the Java file
+    python3 tools/unicode/generate_unicode.py               # pinned Unicode version, write the Java file
     python3 tools/unicode/generate_unicode.py --check       # fail if the Java file is out of date
-    python3 tools/unicode/generate_unicode.py --version 16.0.0
+    python3 tools/unicode/generate_unicode.py --version 18.0.0
     python3 tools/unicode/generate_unicode.py --source-dir DIR   # read the files from DIR, no network
 
 The files that are read:
@@ -40,6 +40,8 @@ DEFAULT_CACHE = os.path.join(PROJECT_ROOT, "tools", "unicode", ".cache")
 
 BASE_URL = "https://www.unicode.org/Public/%s/ucd/"
 LATEST = "UCD/latest"
+# The version the build and the committed table use, so that a build does not silently change its data.
+DEFAULT_UNICODE_VERSION = "18.0.0"
 
 # Path of every source file below the base url.
 FILES = {
@@ -467,9 +469,12 @@ final class UnicodeTables {
         return result;
     }
 
+    /** The properties of an unassigned code point with no special flags. */
+    private static final int UNASSIGNED_PROPERTIES = %(unassigned)d;
+
     /** The packed properties of a code point, a value that is not a code point has the properties of an unassigned one. */
     static int properties(int codePoint) {
-        if (codePoint < 0 || codePoint > LAST_CODE_POINT) return PROPERTIES[SECOND_STAGE[0]];
+        if (codePoint < 0 || codePoint > LAST_CODE_POINT) return UNASSIGNED_PROPERTIES;
         return PROPERTIES[SECOND_STAGE[(FIRST_STAGE[codePoint >> SHIFT] << SHIFT) | (codePoint & MASK)]];
     }
 
@@ -538,6 +543,7 @@ def render_java(tables, version):
         "palette": "\n".join(palette_lines),
         "first_length": len(tables["first"]),
         "second_length": len(tables["second"]),
+        "unassigned": pack(1, DEFAULT_CATEGORY, GRAPHEME_BREAKS[0], INDIC_CONJUNCT_BREAKS[0], ()),
     }
     return JAVA_TEMPLATE % values
 
@@ -559,7 +565,8 @@ def write_atomically(path, text):
 
 def main():
     parser = argparse.ArgumentParser(description="Generate UnicodeTables.java from the official Unicode data files.")
-    parser.add_argument("--version", default="latest", help="Unicode version like 16.0.0, default is latest")
+    parser.add_argument("--version", default=DEFAULT_UNICODE_VERSION,
+                        help="Unicode version like 18.0.0, or latest; default is " + DEFAULT_UNICODE_VERSION)
     parser.add_argument("--source-dir", help="read the data files from this directory instead of the network")
     parser.add_argument("--cache-dir", default=DEFAULT_CACHE, help="where downloaded files are kept")
     parser.add_argument("--refresh", action="store_true", help="download the files again even if they are cached")
