@@ -239,10 +239,10 @@ timeval milliseconds_to_timeval(int milliseconds) {
 
 /* Wait for a socket event without exceeding the absolute realtime deadline. */
 static int wait_for_socket_ready(int fd, short events, jlong deadline, int* errorErrno) {
-    if (deadline <= 0) return 1;
+    if (deadline <= 0) return 2;
 
     struct timespec now = {};
-    if (clock_gettime(CLOCK_REALTIME, &now) == -1) return 1;
+    if (clock_gettime(CLOCK_REALTIME, &now) == -1) return 2;
 
     int64_t remaining = deadline - timespec_to_milliseconds(&now);
     if (remaining <= 0) return 0;
@@ -668,6 +668,7 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_readNative(JNIEnv *en
     while (bytesRead < bytes) {
         int waitErrno = 0;
         int ready = wait_for_socket_ready(fd, POLLIN, deadline, &waitErrno);
+        bool nonBlocking = ready == 1;
         if (ready == 0) {
             env->ReleaseByteArrayElements(dataArray, data, JNI_ABORT);
             if (checkJniException(env)) return NULL;
@@ -683,13 +684,13 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_readNative(JNIEnv *en
         // Read data from socket
         int ret;
         do {
-            if (deadline > 0)
+            if (nonBlocking)
                 ret = recv(fd, current, bytes - bytesRead, MSG_DONTWAIT);
             else
                 ret = read(fd, current, bytes - bytesRead);
         } while (ret == -1 && errno == EINTR);
         if (ret == -1) {
-            if (deadline > 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) continue;
+            if (nonBlocking && (errno == EAGAIN || errno == EWOULDBLOCK)) continue;
             int errnoBackup = errno;
             env->ReleaseByteArrayElements(dataArray, data, JNI_ABORT);
             if (checkJniException(env)) return NULL;
@@ -745,6 +746,7 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_sendNative(JNIEnv *en
     while (bytes > 0) {
         int waitErrno = 0;
         int ready = wait_for_socket_ready(fd, POLLOUT, deadline, &waitErrno);
+        bool nonBlocking = ready == 1;
         if (ready == 0) {
             env->ReleaseByteArrayElements(dataArray, data, JNI_ABORT);
             if (checkJniException(env)) return NULL;
@@ -760,13 +762,13 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_sendNative(JNIEnv *en
         // Send data to socket
         int ret;
         do {
-            if (deadline > 0)
+            if (nonBlocking)
                 ret = send(fd, current, bytes, MSG_NOSIGNAL | MSG_DONTWAIT);
             else
                 ret = send(fd, current, bytes, MSG_NOSIGNAL);
         } while (ret == -1 && errno == EINTR);
         if (ret == -1) {
-            if (deadline > 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) continue;
+            if (nonBlocking && (errno == EAGAIN || errno == EWOULDBLOCK)) continue;
             int errnoBackup = errno;
             env->ReleaseByteArrayElements(dataArray, data, JNI_ABORT);
             if (checkJniException(env)) return NULL;
