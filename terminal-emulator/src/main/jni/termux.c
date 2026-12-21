@@ -210,7 +210,8 @@ static int create_subprocess(JNIEnv* env,
             perror(error_message);
             fflush(stderr);
         }
-        execvp(cmd, argv);
+        char* default_argv[] = { (char*) cmd, NULL };
+        execvp(cmd, argv ? argv : default_argv);
         // Show terminal output about failing exec() call:
         char* error_message;
         if (asprintf(&error_message, "exec(\"%s\")", cmd) == -1) error_message = "exec()";
