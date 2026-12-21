@@ -3911,17 +3911,37 @@ public final class TerminalEmulator {
      */
     public void appendLocalEcho(String text) {
         if (text == null || text.isEmpty()) return;
+        boolean lastWasCarriageReturn = false;
         for (int i = 0; i < text.length(); ) {
-            final int codePoint = text.codePointAt(i);
-            i += Character.charCount(codePoint);
-            switch (codePoint) {
-                case '\r':
+            final char first = text.charAt(i);
+            final int codePoint;
+            if (Character.isHighSurrogate(first) && i + 1 < text.length() && Character.isLowSurrogate(text.charAt(i + 1))) {
+                codePoint = Character.toCodePoint(first, text.charAt(i + 1));
+                i += 2;
+            } else if (Character.isSurrogate(first)) {
+                codePoint = UNICODE_REPLACEMENT_CHAR;
+                i++;
+            } else {
+                codePoint = first;
+                i++;
+            }
+            if (codePoint == '\r') {
+                carriageReturn();
+                doLinefeed();
+                lastWasCarriageReturn = true;
+                continue;
+            }
+            if (codePoint == '\n') {
+                // A CRLF pair is echoed as one line break, the CR already moved to the next line.
+                if (!lastWasCarriageReturn) {
                     carriageReturn();
                     doLinefeed();
-                    break;
-                case '\n':
-                    // A CRLF pair is echoed as one line break, the CR already moved to the next line.
-                    break;
+                }
+                lastWasCarriageReturn = false;
+                continue;
+            }
+            lastWasCarriageReturn = false;
+            switch (codePoint) {
                 case '\t':
                     tabToNextStop();
                     break;
@@ -3936,14 +3956,29 @@ public final class TerminalEmulator {
         }
     }
 
+    private boolean wideDisplayCharacterStartingAt(int row, int column) {
+        TerminalRow line = mScreen.allocateFullLineIfNecessary(mScreen.externalToInternalRow(row));
+        return column >= 0 && line.wideDisplayCharacterStartingAt(column);
+    }
+
     private void eraseLastLocalEchoCharacter() {
-        int column;
+        final int column;
         if (mAboutToAutoWrap) {
-            mAboutToAutoWrap = false;
             column = mCursorCol;
+            if (column > mLeftMargin && wideDisplayCharacterStartingAt(mCursorRow, column - 1)) {
+                // The last written wide character ends in the last column, so its cell starts one column left.
+                mScreen.setChar(column - 1, mCursorRow, ' ', getStyle());
+                setCursorCol(column - 1);
+                return;
+            }
         } else {
-            if (mCursorCol == 0) return;
+            if (mCursorCol <= mLeftMargin) return;
             column = mCursorCol - 1;
+            if (column > mLeftMargin && wideDisplayCharacterStartingAt(mCursorRow, column - 1)) {
+                mScreen.setChar(column - 1, mCursorRow, ' ', getStyle());
+                setCursorCol(column - 1);
+                return;
+            }
         }
         mScreen.setChar(column, mCursorRow, ' ', getStyle());
         setCursorCol(column);
