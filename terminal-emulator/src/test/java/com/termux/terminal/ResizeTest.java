@@ -231,4 +231,20 @@ public class ResizeTest extends TerminalTestCase {
 		assertEquals(line + "\nPROMPT>", mTerminal.getScreen().getTranscriptText());
 	}
 
+	public void testResizeAfterRecyclingWrappedRowsKeepsLinesSeparate() {
+		mOutput = new MockTerminalOutput();
+		// The minimum transcript buffer (100 total rows, 4 screen rows) lets rows be recycled.
+		mTerminal = new TerminalEmulator(mOutput, 20, 4, INITIAL_CELL_WIDTH_PIXELS, INITIAL_CELL_HEIGHT_PIXELS, 100, null);
+		enterString("123456789012345678901234567890\r\n");
+		int count = 120;
+		for (int i = 0; i < count; i++) enterString("line" + i + "\r\n");
+		enterString("PROMPT>");
+		StringBuilder expectedTail = new StringBuilder();
+		for (int i = count - 60; i < count; i++) expectedTail.append("line").append(i).append('\n');
+		expectedTail.append("PROMPT>");
+		assertTrue(mTerminal.getScreen().getTranscriptText().endsWith(expectedTail.toString()));
+		resize(60, 4);
+		assertTrue(mTerminal.getScreen().getTranscriptText().endsWith(expectedTail.toString()));
+	}
+
 }
