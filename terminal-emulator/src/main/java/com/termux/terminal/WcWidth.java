@@ -104,8 +104,11 @@ public final class WcWidth {
         if (codePoint == KEYCAP || (REGIONAL_INDICATOR_FIRST <= codePoint && codePoint <= REGIONAL_INDICATOR_LAST)) return true;
         if (!isExtendedPictographic(codePoint)) return false;
         final int next = index + Character.charCount(codePoint);
-        if (next < limit && chars[next] == VARIATION_SELECTOR_EMOJI) return true;
-        return width(codePoint) == 2;
+        if (next < limit) {
+            if (chars[next] == VARIATION_SELECTOR_TEXT) return false;
+            if (chars[next] == VARIATION_SELECTOR_EMOJI) return true;
+        }
+        return UnicodeTables.isEmojiPresentation(UnicodeTables.properties(codePoint)) || width(codePoint) == 2;
     }
 
     /** Tells if a code point may belong to the cell before it. Printable ASCII always starts a cell. */

@@ -92,4 +92,14 @@ public class WcWidthTest extends TestCase {
 		assertEquals(0, WcWidth.width(chars, 2, chars.length, true));
 	}
 
+	public void testTextPresentationVariationSelector() {
+		// U+FE0E requests the text presentation of a default emoji and U+FE0F the emoji presentation of a text symbol.
+		char[] chars = "\u2764\uFE0E".toCharArray();
+		assertEquals(1, WcWidth.width(chars, 0, chars.length, true));
+		assertFalse(WcWidth.isEmojiPresentation(chars, 0, chars.length));
+		chars = "\u2764\uFE0F".toCharArray();
+		assertEquals(2, WcWidth.width(chars, 0, chars.length, true));
+		assertTrue(WcWidth.isEmojiPresentation(chars, 0, chars.length));
+	}
+
 }
