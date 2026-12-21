@@ -209,4 +209,26 @@ public class ResizeTest extends TerminalTestCase {
 		resize(5, rows).assertLinesAre("ＱＲ ", "     ", "     ", "     ");
 	}
 
+
+	public void testResizeWithSpaceOnlyWrappedContinuation() {
+		final int rows = 5, cols = 20;
+		withTerminalSized(cols, rows);
+		String line = "AAAA" + " ".repeat(60) + "BBBB";
+		enterString(line + "\r\n");
+		assertEquals(line, mTerminal.getScreen().getTranscriptText());
+		resize(80, rows);
+		assertEquals(line, mTerminal.getScreen().getTranscriptText());
+		resize(cols, rows);
+		assertEquals(line, mTerminal.getScreen().getTranscriptText());
+	}
+
+	public void testResizeWithSpaceOnlyWrappedContinuationBeforePrompt() {
+		final int rows = 5, cols = 20;
+		withTerminalSized(cols, rows);
+		String line = "ls output:" + " ".repeat(60) + "next";
+		enterString(line + "\r\nPROMPT>");
+		resize(80, rows);
+		assertEquals(line + "\nPROMPT>", mTerminal.getScreen().getTranscriptText());
+	}
+
 }

@@ -346,6 +346,7 @@ public final class TerminalBuffer {
             // Blank lines should be skipped only if at end of transcript (just as is done in the "fast" resize), so we
             // keep track how many blank lines we have skipped if we later on find a non-blank line.
             int skippedBlankLines = 0;
+            boolean continuesWrappedLine = false;
             for (int externalOldRow = -oldActiveTranscriptRows; externalOldRow < oldScreenRows; externalOldRow++) {
                 // Do what externalToInternalRow() does but for the old state:
                 int internalOldRow = oldScreenFirstRow + externalOldRow;
@@ -353,9 +354,14 @@ public final class TerminalBuffer {
 
                 TerminalRow oldLine = oldLines[internalOldRow];
                 boolean cursorAtThisRow = externalOldRow == oldCursorRow;
+                boolean isWrappedContinuation = continuesWrappedLine;
+                boolean wrappedLine = oldLine != null && oldLine.mLineWrap;
+                // A row that is part of a wrapped line may contain only spaces, so it must not be skipped as a blank line.
+                boolean wrappedRow = isWrappedContinuation || wrappedLine;
                 // The cursor may only be on a non-null line, which we should not skip:
-                if (oldLine == null || (!(!newCursorPlaced && cursorAtThisRow)) && oldLine.isBlank()) {
+                if (oldLine == null || (!wrappedRow && (!(!newCursorPlaced && cursorAtThisRow)) && oldLine.isBlank())) {
                     skippedBlankLines++;
+                    continuesWrappedLine = false;
                     continue;
                 } else if (skippedBlankLines > 0) {
                     // After skipping some blank lines we encounter a non-blank line. Insert the skipped blank lines.
@@ -433,6 +439,7 @@ public final class TerminalBuffer {
                         if (justToCursor && newCursorPlaced) break;
                     }
                 }
+                continuesWrappedLine = oldLine.mLineWrap;
                 // Old row has been copied. Check if we need to insert newline if old line was not wrapping:
                 if (externalOldRow != (oldScreenRows - 1) && !oldLine.mLineWrap) {
                     if (currentOutputExternalRow == mScreenRows - 1) {
