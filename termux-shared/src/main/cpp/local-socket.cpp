@@ -322,19 +322,42 @@ jobject getJniResult(JNIEnv *env, jstring title, const int retvalParam, const in
     }
 
     jmethodID constructor = env->GetMethodID(clazz, "<init>", "(IILjava/lang/String;I)V");
-    if (checkJniException(env)) return NULL;
+    if (checkJniException(env)) {
+        env->DeleteLocalRef(clazz);
+        return NULL;
+    }
     if (!constructor) {
         log_error(get_title_and_message(env, title,
                                         "Failed to get constructor for JniResult class to create object for " +
                                         getJniResultString(retvalParam, errnoParam, errmsgParam, intDataParam)));
+        env->DeleteLocalRef(clazz);
         return NULL;
     }
 
     if (!errmsgParam.empty())
         errmsgParam = get_title_and_message(env, title, string(errmsgParam));
 
-    jobject obj = env->NewObject(clazz, constructor, retvalParam, errnoParam, newStringFromUtf8(env, errmsgParam), intDataParam);
-    if (checkJniException(env)) return NULL;
+    jstring errmsg = newStringFromUtf8(env, errmsgParam);
+    if (checkJniException(env)) {
+        if (errmsg) env->DeleteLocalRef(errmsg);
+        env->DeleteLocalRef(clazz);
+        return NULL;
+    }
+    if (!errmsg) {
+        log_error(get_title_and_message(env, title,
+                                        "Failed to create JniResult error message for " +
+                                        getJniResultString(retvalParam, errnoParam, errmsgParam, intDataParam)));
+        env->DeleteLocalRef(clazz);
+        return NULL;
+    }
+
+    jobject obj = env->NewObject(clazz, constructor, retvalParam, errnoParam, errmsg, intDataParam);
+    env->DeleteLocalRef(errmsg);
+    env->DeleteLocalRef(clazz);
+    if (checkJniException(env)) {
+        if (obj) env->DeleteLocalRef(obj);
+        return NULL;
+    }
     if (obj == NULL) {
         log_error(get_title_and_message(env, title,
                                         "Failed to get JniResult object for " +
@@ -391,7 +414,17 @@ string setStringField(JNIEnv *env, jobject obj, jclass clazz, const string field
                get_class_name(env, clazz) + "\" class to set value \"" + value + "\"";
     }
 
-    env->SetObjectField(obj, field, newStringFromUtf8(env, value));
+    jstring newValue = newStringFromUtf8(env, value);
+    if (checkJniException(env)) {
+        if (newValue) env->DeleteLocalRef(newValue);
+        return JNI_EXCEPTION;
+    }
+    if (!newValue) {
+        return "Failed to create String value for field \"" + string(fieldName) + "\"";
+    }
+
+    env->SetObjectField(obj, field, newValue);
+    env->DeleteLocalRef(newValue);
     if (checkJniException(env)) return JNI_EXCEPTION;
 
     return "";
