@@ -6,11 +6,11 @@ import android.os.Message;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
+import android.system.StructPollfd;
 
 import java.io.File;
 import java.io.FileDescriptor;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Field;
@@ -39,6 +39,11 @@ public final class TerminalSession extends TerminalOutput {
     private int mPendingExitCode;
     private boolean mInputEof;
     private boolean mSessionFinished;
+    /** Set by the waiter thread and read by the pty reader to drain output without waiting for every slave fd to close. */
+    private volatile boolean mProcessExitSignalled;
+    /** Self-pipe that wakes the reader when the direct child process exits. */
+    private FileDescriptor mWakeupPipeRead;
+    private FileDescriptor mWakeupPipeWrite;
 
     public final String mHandle = UUID.randomUUID().toString();
 
@@ -136,17 +141,63 @@ public final class TerminalSession extends TerminalOutput {
         mClient.setTerminalShellPid(this, mShellPid);
 
         final FileDescriptor terminalFileDescriptorWrapped = wrapFileDescriptor(mTerminalFileDescriptor, mClient);
+        try {
+            FileDescriptor[] wakeupPipe = Os.pipe();
+            mWakeupPipeRead = wakeupPipe[0];
+            mWakeupPipeWrite = wakeupPipe[1];
+        } catch (ErrnoException e) {
+            mWakeupPipeRead = mWakeupPipeWrite = null;
+            Logger.logWarn(mClient, LOG_TAG, "Failed to create pty wakeup pipe: " + e.getMessage());
+        }
 
         new Thread("TermSessionInputReader[pid=" + mShellPid + "]") {
             @Override
             public void run() {
-                try (InputStream termIn = new FileInputStream(terminalFileDescriptorWrapped)) {
+                try {
                     final byte[] buffer = new byte[4096];
-                    while (true) {
-                        int read = termIn.read(buffer);
-                        if (read == -1) return;
-                        if (!mProcessToTerminalIOQueue.write(buffer, 0, read)) return;
-                        mMainThreadHandler.sendEmptyMessage(MSG_NEW_INPUT);
+                    if (mWakeupPipeRead == null) {
+                        try (InputStream termIn = new FileInputStream(terminalFileDescriptorWrapped)) {
+                            while (true) {
+                                int read = termIn.read(buffer);
+                                if (read <= 0) return;
+                                if (!mProcessToTerminalIOQueue.write(buffer, 0, read)) return;
+                                mMainThreadHandler.sendEmptyMessage(MSG_NEW_INPUT);
+                            }
+                        }
+                    } else {
+                        final StructPollfd ptyPoll = new StructPollfd();
+                        ptyPoll.fd = terminalFileDescriptorWrapped;
+                        ptyPoll.events = (short) (OsConstants.POLLIN | OsConstants.POLLHUP | OsConstants.POLLERR);
+                        final StructPollfd wakePoll = new StructPollfd();
+                        wakePoll.fd = mWakeupPipeRead;
+                        wakePoll.events = (short) OsConstants.POLLIN;
+                        final StructPollfd[] fds = {ptyPoll, wakePoll};
+                        while (true) {
+                            ptyPoll.revents = 0;
+                            wakePoll.revents = 0;
+                            pollFileDescriptors(fds, -1);
+                            if (mProcessExitSignalled && (wakePoll.revents & (OsConstants.POLLIN | OsConstants.POLLHUP | OsConstants.POLLERR)) != 0) {
+                                // The direct child exited. Drain bytes already buffered in the pty, then finish even if a
+                                // background descendant still holds the slave fd open or keeps writing.
+                                for (int drainRounds = 0; drainRounds < 64; drainRounds++) {
+                                    ptyPoll.revents = 0;
+                                    wakePoll.revents = 0;
+                                    pollFileDescriptors(fds, 0);
+                                    if ((ptyPoll.revents & (OsConstants.POLLIN | OsConstants.POLLHUP | OsConstants.POLLERR)) == 0) return;
+                                    int read = Os.read(terminalFileDescriptorWrapped, buffer, 0, buffer.length);
+                                    if (read <= 0) return;
+                                    if (!mProcessToTerminalIOQueue.write(buffer, 0, read)) return;
+                                    mMainThreadHandler.sendEmptyMessage(MSG_NEW_INPUT);
+                                }
+                                return;
+                            }
+                            if ((ptyPoll.revents & (OsConstants.POLLIN | OsConstants.POLLHUP | OsConstants.POLLERR)) != 0) {
+                                int read = Os.read(terminalFileDescriptorWrapped, buffer, 0, buffer.length);
+                                if (read <= 0) return;
+                                if (!mProcessToTerminalIOQueue.write(buffer, 0, read)) return;
+                                mMainThreadHandler.sendEmptyMessage(MSG_NEW_INPUT);
+                            }
+                        }
                     }
                 } catch (Exception e) {
                     // Ignore, just shutting down.
@@ -160,13 +211,18 @@ public final class TerminalSession extends TerminalOutput {
             @Override
             public void run() {
                 final byte[] buffer = new byte[4096];
-                try (FileOutputStream termOut = new FileOutputStream(terminalFileDescriptorWrapped)) {
+                try {
                     while (true) {
                         int bytesToWrite = mTerminalToProcessIOQueue.read(buffer, true);
                         if (bytesToWrite == -1) return;
-                        termOut.write(buffer, 0, bytesToWrite);
+                        int offset = 0;
+                        while (offset < bytesToWrite) {
+                            int written = Os.write(terminalFileDescriptorWrapped, buffer, offset, bytesToWrite - offset);
+                            if (written <= 0) return;
+                            offset += written;
+                        }
                     }
-                } catch (IOException e) {
+                } catch (Exception e) {
                     // Ignore.
                 }
             }
@@ -176,6 +232,8 @@ public final class TerminalSession extends TerminalOutput {
             @Override
             public void run() {
                 int processExitCode = JNI.waitFor(mShellPid);
+                mProcessExitSignalled = true;
+                wakeInputReader();
                 mMainThreadHandler.sendMessage(mMainThreadHandler.obtainMessage(MSG_PROCESS_EXITED, processExitCode));
             }
         }.start();
@@ -251,6 +309,27 @@ public final class TerminalSession extends TerminalOutput {
         }
     }
 
+    private static int pollFileDescriptors(StructPollfd[] fds, int timeout) throws ErrnoException {
+        while (true) {
+            try {
+                return Os.poll(fds, timeout);
+            } catch (ErrnoException e) {
+                if (e.errno != OsConstants.EINTR) throw e;
+            }
+        }
+    }
+
+    private void wakeInputReader() {
+        final FileDescriptor wakeupWrite = mWakeupPipeWrite;
+        if (wakeupWrite != null) {
+            try {
+                Os.write(wakeupWrite, new byte[]{1}, 0, 1);
+            } catch (Exception e) {
+                // The reader already exited or the session is cleaning up.
+            }
+        }
+    }
+
     /** Cleanup resources when the process exits. */
     void cleanupResources(int exitStatus) {
         synchronized (this) {
@@ -262,6 +341,22 @@ public final class TerminalSession extends TerminalOutput {
         mTerminalToProcessIOQueue.close();
         mProcessToTerminalIOQueue.close();
         JNI.close(mTerminalFileDescriptor);
+        if (mWakeupPipeRead != null) {
+            try {
+                Os.close(mWakeupPipeRead);
+            } catch (ErrnoException e) {
+                // Ignore.
+            }
+            mWakeupPipeRead = null;
+        }
+        if (mWakeupPipeWrite != null) {
+            try {
+                Os.close(mWakeupPipeWrite);
+            } catch (ErrnoException e) {
+                // Ignore.
+            }
+            mWakeupPipeWrite = null;
+        }
     }
 
     @Override
