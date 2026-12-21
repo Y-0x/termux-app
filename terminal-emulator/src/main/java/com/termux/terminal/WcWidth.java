@@ -126,6 +126,28 @@ public final class WcWidth {
         return codePoint >= 0x80;
     }
 
+    /**
+     * Tells if {@code codePoint} can join the preceding cell by a grapheme break rule other than GB9b. A leading
+     * prepended character is handled separately by the row, so that ordinary wide characters can skip the boundary
+     * scan when no prepended character is present.
+     */
+    static boolean canJoinPreviousCell(int codePoint) {
+        if (codePoint >= 0x20 && codePoint < 0x7F) return false;
+        final int properties = UnicodeTables.properties(codePoint);
+        if (UnicodeTables.isEmojiModifier(properties) || UnicodeTables.isExtendedPictographic(properties)) return true;
+        final int graphemeBreak = UnicodeTables.graphemeBreak(properties);
+        if (graphemeBreak == UnicodeTables.GRAPHEME_BREAK_EXTEND
+            || graphemeBreak == UnicodeTables.GRAPHEME_BREAK_SPACINGMARK
+            || graphemeBreak == UnicodeTables.GRAPHEME_BREAK_ZWJ
+            || graphemeBreak == UnicodeTables.GRAPHEME_BREAK_REGIONAL_INDICATOR
+            || graphemeBreak == UnicodeTables.GRAPHEME_BREAK_L
+            || graphemeBreak == UnicodeTables.GRAPHEME_BREAK_V
+            || graphemeBreak == UnicodeTables.GRAPHEME_BREAK_T
+            || graphemeBreak == UnicodeTables.GRAPHEME_BREAK_LV
+            || graphemeBreak == UnicodeTables.GRAPHEME_BREAK_LVT) return true;
+        return UnicodeTables.indicConjunctBreak(properties) == UnicodeTables.INDIC_CONJUNCT_BREAK_CONSONANT;
+    }
+
     /** Tells if {@code codePoint} can change the width of the cell that it is added to. */
     public static boolean isVariationSelector(int codePoint) {
         return codePoint == VARIATION_SELECTOR_EMOJI || codePoint == VARIATION_SELECTOR_TEXT;

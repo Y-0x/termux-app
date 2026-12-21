@@ -65,6 +65,8 @@ public final class TerminalRow {
     private int[] mUnderlineSlotColors;
     /** If the characters of an emoji sequence are one cell, DECSET 2027. Without it each code point has its own width. */
     private boolean mGraphemeClusters;
+    /** If the row contains a Prepend character, which can join the following character into its cell. */
+    private boolean mHasPrependCharacter;
 
     /** Tells if the widths of this row follow grapheme clusters, see {@link TerminalEmulator} DECSET 2027. */
     public boolean graphemeClusters() {
@@ -88,7 +90,9 @@ public final class TerminalRow {
         final int[] underlineColors = mUnderlineSlotColors == null ? null : Arrays.copyOf(mUnderlineSlotColors, mUnderlineSlotColors.length);
         final boolean wasGraphemeClusters = mGraphemeClusters;
         final boolean lineWrap = mLineWrap;
-        clear(styles[mColumns - 1]);
+        long clearStyle = styles[mColumns - 1];
+        if (TextStyle.isTerminalBitmap(clearStyle)) clearStyle = TextStyle.NORMAL;
+        clear(clearStyle);
         mGraphemeClusters = graphemeClusters;
         mLineWrap = lineWrap;
 
@@ -127,18 +131,22 @@ public final class TerminalRow {
     }
 
     /**
-     * Tells if the width of a cell of the row changes with DECSET 2027. Only a zero width joiner, a variation
-     * selector, a regional indicator and an emoji modifier are such characters.
+     * Tells if the width of any cell of the row can change with DECSET 2027. Rows made only of printable ASCII never
+     * take part in a grapheme cluster, so they can keep their layout.
      */
     private boolean dependsOnGraphemeClusters() {
         if (!mHasNonOneWidthOrSurrogateChars) return false;
-        for (int i = 0; i < mSpaceUsed; i++) {
+        for (int i = 0; i < mSpaceUsed; ) {
             final char c = mText[i];
-            if (c == 0x200D || c == 0xFE0E || c == 0xFE0F) return true;
-            if (c == 0xD83C && i + 1 < mSpaceUsed) {
-                final char low = mText[i + 1];
-                if ((low >= 0xDDE6 && low <= 0xDDFF) || (low >= 0xDFFB && low <= 0xDFFF)) return true;
+            final int codePoint;
+            if (Character.isHighSurrogate(c) && i + 1 < mSpaceUsed && Character.isLowSurrogate(mText[i + 1])) {
+                codePoint = Character.toCodePoint(c, mText[i + 1]);
+                i += 2;
+            } else {
+                codePoint = c;
+                i++;
             }
+            if (GraphemeBreak.affectsClustering(codePoint)) return true;
         }
         return false;
     }
@@ -261,8 +269,10 @@ public final class TerminalRow {
 
     /** Tells if {@code codePoint} would join the cell at the column, see {@link WcWidth#joinsCell(char[], int, int)}. */
     public boolean cellJoins(int column, int codePoint) {
+        if (!mGraphemeClusters) return false;
+        if (!mHasPrependCharacter && !WcWidth.canJoinPreviousCell(codePoint)) return false;
         final char[] cell = cellChars(column);
-        return mGraphemeClusters && WcWidth.joinsCell(cell, cell.length, codePoint);
+        return WcWidth.joinsCell(cell, cell.length, codePoint);
     }
 
     /** The width of the cell at the column. */
@@ -301,6 +311,7 @@ public final class TerminalRow {
         mMayContainRtlOrBidi = false;
         invalidateBidiLayout();
         mHasTerminalBitmap = false;
+        mHasPrependCharacter = false;
         mLineWrap = false;
     }
 
@@ -329,6 +340,10 @@ public final class TerminalRow {
         }
         if (!mMayContainRtlOrBidi && isRtlOrBidiCodePoint(codePoint)) {
             mMayContainRtlOrBidi = true;
+        }
+        if (mGraphemeClusters && !mHasPrependCharacter && codePoint >= 0x80
+            && UnicodeTables.graphemeBreak(UnicodeTables.properties(codePoint)) == UnicodeTables.GRAPHEME_BREAK_PREPEND) {
+            mHasPrependCharacter = true;
         }
 
         // A character that joins a cell counts like a combining character.
