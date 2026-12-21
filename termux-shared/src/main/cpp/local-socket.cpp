@@ -387,7 +387,10 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_readNative(JNIEnv *en
         }
 
         // Read data from socket
-        int ret = read(fd, current, bytes - bytesRead);
+        int ret;
+        do {
+            ret = read(fd, current, bytes - bytesRead);
+        } while (ret == -1 && errno == EINTR);
         if (ret == -1) {
             int errnoBackup = errno;
             env->ReleaseByteArrayElements(dataArray, data, 0);
@@ -449,7 +452,10 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_sendNative(JNIEnv *en
         }
 
         // Send data to socket
-        int ret = send(fd, current, bytes, MSG_NOSIGNAL);
+        int ret;
+        do {
+            ret = send(fd, current, bytes, MSG_NOSIGNAL);
+        } while (ret == -1 && errno == EINTR);
         if (ret == -1) {
             int errnoBackup = errno;
             env->ReleaseByteArrayElements(dataArray, data, JNI_ABORT);
