@@ -351,7 +351,7 @@ def check_tables(tables, properties):
     facts = [
         (width(0x0041), 1), (category(0x0041), "Lu"), (grapheme_break(0x0041), "Other"),
         (width(0x0301), 0), (category(0x0301), "Mn"), (grapheme_break(0x0301), "Extend"),
-        (width(0x4E00), 2), (width(0xFF21), 2), (width(0x00AD), 1), (width(0x0600), 1), (width(0x0600), 1), (width(0x200B), 0), (width(0x000A), 0),
+        (width(0x4E00), 2), (width(0xFF21), 2), (width(0x00AD), 1), (width(0x0600), 1), (width(0x200B), 0), (width(0x000A), 0),
         (grapheme_break(0x000D), "CR"), (grapheme_break(0x000A), "LF"), (grapheme_break(0x200D), "ZWJ"),
         (grapheme_break(0x1F1E6), "Regional_Indicator"), (width(0x1F1E6), 2), (grapheme_break(0x0600), "Prepend"),
         (grapheme_break(0xAC00), "LV"), (grapheme_break(0x1100), "L"), (grapheme_break(0x1161), "V"),
