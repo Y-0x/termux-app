@@ -2,6 +2,7 @@
 #include <ctime>
 #include <cerrno>
 #include <climits>
+#include <cstddef>
 #include <cstdint>
 #include <jni.h>
 #include <sstream>
@@ -469,7 +470,22 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_createServerSocketNat
         close(fd);
         return NULL;
     }
-    if (chars >= 108 || chars >= sizeof(struct sockaddr_un) - sizeof(sa_family_t)) {
+    if (chars <= 0) {
+        env->ReleaseByteArrayElements(pathArray, path, JNI_ABORT);
+        if (checkJniException(env)) {
+            close(fd);
+            return NULL;
+        }
+        close(fd);
+        return getJniResult(env, logTitle, -1, "createServerSocketNative(): Path passed is empty");
+    }
+
+    struct sockaddr_un adr = {};
+    adr.sun_family = AF_UNIX;
+    const int sunPathSize = (int) sizeof(adr.sun_path);
+    const bool isAbstract = path[0] == 0;
+    const int maxChars = isAbstract ? sunPathSize : sunPathSize - 1;
+    if (chars > maxChars) {
         env->ReleaseByteArrayElements(pathArray, path, JNI_ABORT);
         if (checkJniException(env)) {
             close(fd);
@@ -478,12 +494,26 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_createServerSocketNat
         close(fd);
         return getJniResult(env, logTitle, -1, "createServerSocketNative(): Path passed is too long");
     }
-
-    struct sockaddr_un adr = {.sun_family = AF_UNIX};
-    memcpy(&adr.sun_path, path, chars);
+    if (!isAbstract) {
+        for (int i = 0; i < chars; ++i) {
+            if (path[i] == 0) {
+                env->ReleaseByteArrayElements(pathArray, path, JNI_ABORT);
+                if (checkJniException(env)) {
+                    close(fd);
+                    return NULL;
+                }
+                close(fd);
+                return getJniResult(env, logTitle, -1, "createServerSocketNative(): Path contains a null byte");
+            }
+        }
+    }
+    memcpy(adr.sun_path, path, chars);
+    socklen_t addrLen = isAbstract
+        ? (socklen_t) (offsetof(struct sockaddr_un, sun_path) + chars)
+        : (socklen_t) (offsetof(struct sockaddr_un, sun_path) + chars + 1);
 
     // Bind path to server socket
-    if (::bind(fd, reinterpret_cast<struct sockaddr*>(&adr), sizeof(adr)) == -1) {
+    if (::bind(fd, reinterpret_cast<struct sockaddr*>(&adr), addrLen) == -1) {
         int errnoBackup = errno;
         env->ReleaseByteArrayElements(pathArray, path, JNI_ABORT);
         if (checkJniException(env)) {
