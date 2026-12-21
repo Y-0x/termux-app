@@ -490,13 +490,18 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_createServerSocketNat
     }
 
     jbyte* path = env->GetByteArrayElements(pathArray, nullptr);
-    if (checkJniException(env)) {
-        close(fd);
-        return NULL;
-    }
     if (path == nullptr) {
+        if (checkJniException(env)) {
+            close(fd);
+            return NULL;
+        }
         close(fd);
         return getJniResult(env, logTitle, -1, "createServerSocketNative(): Path passed is null");
+    }
+    if (checkJniException(env)) {
+        env->ReleaseByteArrayElements(pathArray, path, JNI_ABORT);
+        close(fd);
+        return NULL;
     }
 
     // On Linux, sun_path is 108 bytes (UNIX_PATH_MAX) in size
@@ -649,9 +654,13 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_readNative(JNIEnv *en
     }
 
     jbyte* data = env->GetByteArrayElements(dataArray, nullptr);
-    if (checkJniException(env)) return NULL;
     if (data == nullptr) {
+        if (checkJniException(env)) return NULL;
         return getJniResult(env, logTitle, -1, "readNative(): data passed is null");
+    }
+    if (checkJniException(env)) {
+        env->ReleaseByteArrayElements(dataArray, data, JNI_ABORT);
+        return NULL;
     }
 
     jbyte* current = data;
@@ -723,9 +732,13 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_sendNative(JNIEnv *en
     }
 
     jbyte* data = env->GetByteArrayElements(dataArray, nullptr);
-    if (checkJniException(env)) return NULL;
     if (data == nullptr) {
+        if (checkJniException(env)) return NULL;
         return getJniResult(env, logTitle, -1, "sendNative(): data passed is null");
+    }
+    if (checkJniException(env)) {
+        env->ReleaseByteArrayElements(dataArray, data, JNI_ABORT);
+        return NULL;
     }
 
     jbyte* current = data;
