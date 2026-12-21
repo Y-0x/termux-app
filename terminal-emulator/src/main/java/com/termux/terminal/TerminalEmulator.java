@@ -426,7 +426,7 @@ public final class TerminalEmulator {
     /** DECCOLM was set, the terminal has 132 columns. */
     private static final int COLUMN_MODE_WIDE = 2;
 
-    /** DECSET 40. DECCOLM only works while this is set. */
+    /** DECSET 40. Remembered for DECRQM; DECCOLM itself works independently, as on other terminals. */
     private boolean mAllow80To132;
 
     /** The column mode that DECCOLM chose, one of the COLUMN_MODE constants. */
@@ -775,7 +775,7 @@ public final class TerminalEmulator {
      */
     public int effectiveColumns(int viewColumns) {
         switch (mColumnMode) {
-            case COLUMN_MODE_WIDE: return COLUMNS_IN_WIDE_MODE;
+            case COLUMN_MODE_WIDE: return Math.min(COLUMNS_IN_WIDE_MODE, viewColumns);
             case COLUMN_MODE_NARROW: return Math.min(COLUMNS_IN_NARROW_MODE, viewColumns);
             default: return viewColumns;
         }
@@ -2167,8 +2167,6 @@ public final class TerminalEmulator {
             case 1: // Application Cursor Keys (DECCKM).
                 break;
             case 3: // Set: 132 column mode. Reset: 80 column mode. ANSI name: DECCOLM.
-                // Like in xterm it only works while DECSET 40 allows it.
-                if (!mAllow80To132) break;
                 setColumnMode(setting ? COLUMN_MODE_WIDE : COLUMN_MODE_NARROW);
                 // Sets the left, right, top and bottom scrolling margins to their default positions, which is important for
                 // the "reset" utility to really reset the terminal:
