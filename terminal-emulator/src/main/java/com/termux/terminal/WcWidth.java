@@ -67,12 +67,22 @@ public final class WcWidth {
             if (following >= limit || (chars[following] != VARIATION_SELECTOR_EMOJI && chars[following] != VARIATION_SELECTOR_TEXT)) return 1;
         }
         final int properties = UnicodeTables.properties(codePoint);
-        final int width = UnicodeTables.width(properties);
+        int width = UnicodeTables.width(properties);
         if (width == 0) return 0;
         // A character that is not at a grapheme cluster boundary belongs to the cell before it.
         if (index > 0 && !GraphemeBreak.isBoundary(chars, 0, index, codePoint)) return 0;
 
         final int next = index + Character.charCount(codePoint);
+        // A prepended character takes the width of the base character that it joins when that base is wider, so a
+        // Prepend plus a wide ideograph is one 2-column cell and not a 1-column cell holding a wide character.
+        if (graphemeClusters && UnicodeTables.graphemeBreak(properties) == UnicodeTables.GRAPHEME_BREAK_PREPEND && next < limit) {
+            final int followingCodePoint = codePointAt(chars, next, limit);
+            if (!(followingCodePoint >= 0x20 && followingCodePoint < 0x7F)
+                && !GraphemeBreak.isBoundary(chars, 0, next, followingCodePoint)) {
+                final int followingWidth = UnicodeTables.width(UnicodeTables.properties(followingCodePoint));
+                if (followingWidth > width) width = followingWidth;
+            }
+        }
         if (next < limit && UnicodeTables.hasVariationSequence(properties)) {
             if (width == 1 && chars[next] == VARIATION_SELECTOR_EMOJI) return 2;
             if (width == 2 && chars[next] == VARIATION_SELECTOR_TEXT) return 1;

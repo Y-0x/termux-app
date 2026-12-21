@@ -102,4 +102,11 @@ public class WcWidthTest extends TestCase {
 		assertTrue(WcWidth.isEmojiPresentation(chars, 0, chars.length));
 	}
 
+	public void testPrependWideCell() {
+		// A prepended character and a wide ideograph form one 2-column cell.
+		char[] chars = "\u0600\u4E2D".toCharArray();
+		assertEquals(2, WcWidth.width(chars, 0, chars.length, true));
+		assertEquals(0, WcWidth.width(chars, 1, chars.length, true));
+	}
+
 }

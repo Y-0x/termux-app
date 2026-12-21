@@ -3925,12 +3925,15 @@ public final class TerminalEmulator {
         // TODO: Check if there are thread synchronization issues with mCursorCol and mCursorRow, possibly causing others bugs too.
         if (column < 0) column = 0;
 
-        // U+FE0F makes a narrow emoji wide and U+FE0E makes a wide one narrow, and the cursor has to follow the cell.
+        // A character that joins the cell before it can make that cell wider: U+FE0F widens a narrow emoji and a base
+        // after a prepended character takes its own width. The cursor has to follow the cell.
         int widerBy = 0;
-        if (displayWidth <= 0 && WcWidth.isVariationSelector(codePoint)) {
-            widerBy = mScreen.cellWidthWith(column, mCursorRow, codePoint) - mScreen.cellWidth(column, mCursorRow);
-            // Without a column left of the right margin the cell stays narrow.
-            if (widerBy > 0 && column + mScreen.cellWidth(column, mCursorRow) + widerBy > mRightMargin) return;
+        if (displayWidth <= 0) {
+            final int cellWidthBefore = mScreen.cellWidth(column, mCursorRow);
+            final int cellWidthAfter = mScreen.cellWidthWith(column, mCursorRow, codePoint);
+            widerBy = cellWidthAfter - cellWidthBefore;
+            // Without a column left of the right margin the cell cannot grow.
+            if (widerBy > 0 && column + cellWidthBefore + widerBy > mRightMargin) return;
         }
 
         if (mInsertMode && widerBy > 0) {
