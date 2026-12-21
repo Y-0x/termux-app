@@ -2,9 +2,11 @@
 #include <ctime>
 #include <cerrno>
 #include <climits>
+#include <cstdint>
 #include <jni.h>
 #include <sstream>
 #include <string>
+#include <vector>
 #include <unistd.h>
 
 #include <android/log.h>
@@ -246,6 +248,61 @@ bool checkJniException(JNIEnv *env) {
     return false;
 }
 
+static jstring newStringFromUtf8(JNIEnv *env, const string& input) {
+    if (env->ExceptionCheck() || input.size() > (size_t) INT_MAX) return NULL;
+
+    vector<jchar> utf16;
+    utf16.reserve(input.size());
+    const unsigned char* bytes = reinterpret_cast<const unsigned char*>(input.data());
+    size_t i = 0;
+    while (i < input.size()) {
+        unsigned char first = bytes[i++];
+        uint32_t codePoint;
+
+        if (first < 0x80) {
+            codePoint = first;
+        } else if ((first & 0xE0) == 0xC0) {
+            if (i >= input.size() || (bytes[i] & 0xC0) != 0x80) {
+                codePoint = 0xFFFD;
+            } else {
+                codePoint = ((first & 0x1F) << 6) | (bytes[i++] & 0x3F);
+                if (codePoint < 0x80) codePoint = 0xFFFD;
+            }
+        } else if ((first & 0xF0) == 0xE0) {
+            if (i + 1 >= input.size() || (bytes[i] & 0xC0) != 0x80 || (bytes[i + 1] & 0xC0) != 0x80) {
+                codePoint = 0xFFFD;
+            } else {
+                codePoint = ((first & 0x0F) << 12) | ((bytes[i] & 0x3F) << 6) | (bytes[i + 1] & 0x3F);
+                i += 2;
+                if (codePoint < 0x800 || (codePoint >= 0xD800 && codePoint <= 0xDFFF)) codePoint = 0xFFFD;
+            }
+        } else if ((first & 0xF8) == 0xF0) {
+            if (i + 2 >= input.size() || (bytes[i] & 0xC0) != 0x80 || (bytes[i + 1] & 0xC0) != 0x80 || (bytes[i + 2] & 0xC0) != 0x80) {
+                codePoint = 0xFFFD;
+            } else {
+                codePoint = ((first & 0x07) << 18) | ((bytes[i] & 0x3F) << 12) | ((bytes[i + 1] & 0x3F) << 6) | (bytes[i + 2] & 0x3F);
+                i += 3;
+                if (codePoint < 0x10000 || codePoint > 0x10FFFF) codePoint = 0xFFFD;
+            }
+        } else {
+            codePoint = 0xFFFD;
+        }
+
+        if (codePoint <= 0xFFFF) {
+            utf16.push_back((jchar) codePoint);
+        } else {
+            codePoint -= 0x10000;
+            utf16.push_back((jchar) (0xD800 + (codePoint >> 10)));
+            utf16.push_back((jchar) (0xDC00 + (codePoint & 0x3FF)));
+        }
+    }
+
+    if (utf16.size() > (size_t) INT_MAX) return NULL;
+    static const jchar empty = 0;
+    const jchar* data = utf16.empty() ? &empty : utf16.data();
+    return env->NewString(data, (jsize) utf16.size());
+}
+
 string getJniResultString(const int retvalParam, const int errnoParam,
                           string errmsgParam, const int intDataParam) {
     return "retval=" + to_string(retvalParam) + ", errno=" + to_string(errnoParam) +
@@ -276,7 +333,7 @@ jobject getJniResult(JNIEnv *env, jstring title, const int retvalParam, const in
     if (!errmsgParam.empty())
         errmsgParam = get_title_and_message(env, title, string(errmsgParam));
 
-    jobject obj = env->NewObject(clazz, constructor, retvalParam, errnoParam, env->NewStringUTF(errmsgParam.c_str()), intDataParam);
+    jobject obj = env->NewObject(clazz, constructor, retvalParam, errnoParam, newStringFromUtf8(env, errmsgParam), intDataParam);
     if (checkJniException(env)) return NULL;
     if (obj == NULL) {
         log_error(get_title_and_message(env, title,
@@ -334,7 +391,7 @@ string setStringField(JNIEnv *env, jobject obj, jclass clazz, const string field
                get_class_name(env, clazz) + "\" class to set value \"" + value + "\"";
     }
 
-    env->SetObjectField(obj, field, env->NewStringUTF(value.c_str()));
+    env->SetObjectField(obj, field, newStringFromUtf8(env, value));
     if (checkJniException(env)) return JNI_EXCEPTION;
 
     return "";
