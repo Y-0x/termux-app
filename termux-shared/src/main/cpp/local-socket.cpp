@@ -528,6 +528,7 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_createServerSocketNat
     // Start listening for client sockets on server socket
     if (listen(fd, backlog) == -1) {
         int errnoBackup = errno;
+        if (!isAbstract) unlink(adr.sun_path);
         env->ReleaseByteArrayElements(pathArray, path, JNI_ABORT);
         if (checkJniException(env)) {
             close(fd);
