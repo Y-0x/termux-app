@@ -786,31 +786,37 @@ public final class TerminalBuffer {
 
     /** Remove bitmaps that are completely scrolled out. */
     public synchronized void removeScrolledOutTerminalBitmaps(int row) {
-        Set<Integer> bitmapsToRemove = new HashSet<>();
+        if (row < 0 || row >= mTotalRows) return;
+        TerminalRow removedLine = mLines[row];
+        if (removedLine == null || !removedLine.mHasTerminalBitmap) return;
 
+        Set<Integer> candidates = new HashSet<>();
         for (int column = 0; column < mColumns; column++) {
-            long columnStyle = mLines[row].getStyle(column);
-            int bitmapNum = TextStyle.getTerminalBitmapNum(columnStyle);
+            int bitmapNum = TextStyle.getTerminalBitmapNum(removedLine.getStyle(column));
             if (bitmapNum >= TERMINAL_BITMAP__NUM_START) {
-                bitmapsToRemove.add(bitmapNum);
+                candidates.add(bitmapNum);
             }
         }
+        if (candidates.isEmpty()) return;
 
-        if (row + 1 < mTotalRows) {
-            TerminalRow nextLine = mLines[row + 1];
-            if (nextLine.mHasTerminalBitmap) {
-                for (int column = 0; column < mColumns; column++) {
-                    long columnStyle = nextLine.getStyle(column);
-                    int bitmapNum = TextStyle.getTerminalBitmapNum(columnStyle);
-                    if (bitmapNum >= TERMINAL_BITMAP__NUM_START) {
-                        bitmapsToRemove.add(bitmapNum);
-                    }
+        // A bitmap can span multiple rows. Only remove it when no other row still references it.
+        Set<Integer> stillReferenced = new HashSet<>();
+        for (int line = 0; line < mLines.length && stillReferenced.size() < candidates.size(); line++) {
+            if (line == row) continue;
+            TerminalRow otherLine = mLines[line];
+            if (otherLine == null || !otherLine.mHasTerminalBitmap) continue;
+            for (int column = 0; column < mColumns; column++) {
+                int bitmapNum = TextStyle.getTerminalBitmapNum(otherLine.getStyle(column));
+                if (candidates.contains(bitmapNum)) {
+                    stillReferenced.add(bitmapNum);
                 }
             }
         }
 
-        for(Integer bitmapStyle : bitmapsToRemove) {
-            mTerminalBitmaps.remove(bitmapStyle);
+        for (Integer bitmapStyle : candidates) {
+            if (!stillReferenced.contains(bitmapStyle)) {
+                mTerminalBitmaps.remove(bitmapStyle);
+            }
         }
     }
 
