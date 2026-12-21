@@ -216,6 +216,12 @@ public class TerminalBitmap {
 
                 imageHeight = options.outHeight;
                 imageWidth = options.outWidth;
+                if (imageWidth <= 0 || imageHeight <= 0) {
+                    Logger.logError(terminalBuffer.getClient(), LOG_TAG,
+                        "Create terminal bitmap " + bitmapNum + " from image byte array failed:" +
+                            " Invalid image dimensions " + imageWidth + "x" + imageHeight);
+                    return null;
+                }
                 if (shouldPreserveAspectRatio) {
                     double wFactor = 9999.0;
                     double hFactor = 9999.0;
@@ -225,9 +231,10 @@ public class TerminalBitmap {
                     if (height > 0) {
                         hFactor = (double) height / imageHeight;
                     }
-                    double factor = Math.min(wFactor, hFactor);
-                    newWidth = (int) (factor * imageWidth);
-                    newHeight = (int) (factor * imageHeight);
+                    // Do not upscale an image beyond its original pixel resolution.
+                    double factor = Math.min(1.0, Math.min(wFactor, hFactor));
+                    newWidth = Math.max(1, (int) (factor * imageWidth));
+                    newHeight = Math.max(1, (int) (factor * imageHeight));
                 } else {
                     if (height <= 0) {
                         newHeight = imageHeight;
@@ -236,23 +243,28 @@ public class TerminalBitmap {
                         newWidth = imageWidth;
                     }
                 }
+                if (newWidth <= 0) newWidth = imageWidth;
+                if (newHeight <= 0) newHeight = imageHeight;
 
-                int scaleFactor = 1;
-                while (imageHeight >= 2 * newHeight * scaleFactor && imageWidth >= 2 * newWidth * scaleFactor) {
-                    scaleFactor = scaleFactor * 2;
+                // Fit the requested width to the space left on the terminal row, keeping the aspect ratio.
+                // Cropping the right side loses part of the image instead of showing the whole picture.
+                int availableColumns = Math.min(terminalBuffer.mColumns - x, Integer.MAX_VALUE / cellWidth);
+                int maxWidth = Math.max(1, availableColumns * cellWidth);
+                if (newWidth > maxWidth) {
+                    double fit = (double) maxWidth / newWidth;
+                    newWidth = maxWidth;
+                    newHeight = Math.max(1, (int) Math.round(newHeight * fit));
                 }
+
+                int scaleFactor = calculateInSampleSize(imageWidth, imageHeight, newWidth, newHeight);
 
 
                 // Create bitmap from image.
                 try {
-                    if (scaleFactor > 1) {
-                        // Subsample the original image to get a smaller image to save memory.
-                        BitmapFactory.Options scaleOptions = new BitmapFactory.Options();
-                        scaleOptions.inSampleSize = scaleFactor;
-                        newBitmap = BitmapFactory.decodeByteArray(image, 0, image.length, scaleOptions);
-                    } else {
-                        newBitmap = BitmapFactory.decodeByteArray(image, 0, image.length);
-                    }
+                    BitmapFactory.Options scaleOptions = new BitmapFactory.Options();
+                    scaleOptions.inSampleSize = scaleFactor;
+                    scaleOptions.inScaled = false;
+                    newBitmap = BitmapFactory.decodeByteArray(image, 0, image.length, scaleOptions);
                 } catch (Throwable t) {
                     if (t instanceof OutOfMemoryError) System.gc();
                     Logger.logError(terminalBuffer.getClient(), LOG_TAG,
@@ -268,34 +280,18 @@ public class TerminalBitmap {
                 }
 
 
-                // Crop the bitmap if it exceeds terminal bounds.
-                int maxWidth = (terminalBuffer.mColumns - x) * cellWidth;
-                if (newWidth > maxWidth) {
-                    int cropWidth = newBitmap.getWidth() * maxWidth / newWidth;
-                    try {
-                        newBitmap = Bitmap.createBitmap(newBitmap, 0, 0, cropWidth, newBitmap.getHeight());
-                        newWidth = maxWidth;
-                    } catch (Throwable t) {
-                        if (t instanceof OutOfMemoryError) {
-                            // This is just a memory optimization. If it fails,
-                            // continue (and probably fail later).
-                            System.gc();
-                        }
-
-                    }
+                // Create final scaled bitmap with a high quality downscale.
+                Bitmap scaledBitmap = scaleBitmap(newBitmap, newWidth, newHeight);
+                if (scaledBitmap != null && scaledBitmap != newBitmap) {
+                    newBitmap.recycle();
                 }
-
-
-                // Create final scaled bitmap.
-                try {
-                    newBitmap = Bitmap.createScaledBitmap(newBitmap, newWidth, newHeight, true);
-                } catch (Throwable t) {
-                    if (t instanceof OutOfMemoryError) System.gc();
+                if (scaledBitmap == null) {
                     Logger.logError(terminalBuffer.getClient(), LOG_TAG,
                         "Create terminal bitmap " + bitmapNum + " from image byte array failed:" +
-                            " Create scaled bitmap failed: " + t.getMessage());
+                            " Create scaled bitmap failed");
                     return null;
                 }
+                newBitmap = scaledBitmap;
             } else {
                 // Create bitmap from image.
                 try {
@@ -452,6 +448,66 @@ public class TerminalBitmap {
             if (t instanceof OutOfMemoryError) System.gc();
             Logger.logError(client, logTag, "Resize " + label + " bitmap to" +
                 " width " + bitmapWidth + " and height " + bitmapHeight + " failed: " + t.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * Pick a power of two subsampling factor that keeps the decoded bitmap within the memory
+     * budget while still leaving at least 2x oversampling for the final filtered downscale.
+     */
+    static int calculateInSampleSize(int imageWidth, int imageHeight, int targetWidth, int targetHeight) {
+        if (imageWidth <= 0 || imageHeight <= 0 || targetWidth <= 0 || targetHeight <= 0) return 1;
+        int sampleSize = 1;
+        while (sampleSize < (1 << 30)) {
+            long decodedWidth = Math.max(1, imageWidth / sampleSize);
+            long decodedHeight = Math.max(1, imageHeight / sampleSize);
+            if (decodedWidth * decodedHeight * 4 <= MAX_BITMAP_SIZE) break;
+            sampleSize *= 2;
+        }
+        while (sampleSize < (1 << 30)) {
+            int next = sampleSize * 2;
+            if (imageWidth / next >= targetWidth * 2 && imageHeight / next >= targetHeight * 2) {
+                sampleSize = next;
+            } else {
+                break;
+            }
+        }
+        return sampleSize;
+    }
+
+    /**
+     * Scale a bitmap in filtering-friendly steps instead of one large bilinear step. The source
+     * bitmap is left untouched; intermediate bitmaps are recycled.
+     */
+    static Bitmap scaleBitmap(Bitmap source, int targetWidth, int targetHeight) {
+        if (source == null || targetWidth <= 0 || targetHeight <= 0) return null;
+        long targetSize = (long) targetWidth * targetHeight * 4;
+        if (targetSize < 0 || targetSize > MAX_BITMAP_SIZE) return null;
+        if (source.getWidth() == targetWidth && source.getHeight() == targetHeight) return source;
+
+        Bitmap working = source;
+        Bitmap owned = null;
+        try {
+            while (working.getWidth() / 2 >= targetWidth && working.getHeight() / 2 >= targetHeight
+                    && working.getWidth() / 2 > 0 && working.getHeight() / 2 > 0) {
+                Bitmap next = Bitmap.createScaledBitmap(working, working.getWidth() / 2, working.getHeight() / 2, true);
+                if (next == null) return null;
+                if (owned != null) owned.recycle();
+                owned = next;
+                working = next;
+            }
+            if (working.getWidth() != targetWidth || working.getHeight() != targetHeight) {
+                Bitmap next = Bitmap.createScaledBitmap(working, targetWidth, targetHeight, true);
+                if (next == null) return null;
+                if (owned != null) owned.recycle();
+                owned = next;
+                working = next;
+            }
+            return working;
+        } catch (Throwable t) {
+            if (owned != null) owned.recycle();
+            if (t instanceof OutOfMemoryError) System.gc();
             return null;
         }
     }
