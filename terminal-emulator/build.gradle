@@ -20,6 +20,13 @@ tasks.register('checkUnicodeTables', Exec) {
     commandLine 'python3', 'tools/unicode/generate_unicode.py', '--check'
 }
 
+tasks.register('testUnicodeGenerator', Exec) {
+    group = 'verification'
+    description = 'Runs the unit tests of the Unicode table generator.'
+    workingDir rootProject.projectDir
+    commandLine 'python3', '-m', 'unittest', 'discover', '-s', 'tools/unicode', '-p', 'test_*.py', '-v'
+}
+
 tasks.named('preBuild') {
     doFirst {
         if (!unicodeTables.exists()) {

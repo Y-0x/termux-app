@@ -1,2 +1,6 @@
 # Downloaded Unicode data files.
 .cache/
+
+# Python bytecode from the generator and its tests.
+__pycache__/
+*.pyc
