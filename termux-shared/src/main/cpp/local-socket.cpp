@@ -23,14 +23,49 @@ using namespace std;
 
 /* Convert a jstring to a std:string. */
 string jstring_to_stdstr(JNIEnv *env, jstring jString) {
-    jclass stringClass = env->FindClass("java/lang/String");
+    if (!jString || env->ExceptionCheck()) return "";
+
+    jclass stringClass = env->GetObjectClass(jString);
+    if (!stringClass) return "";
+
     jmethodID getBytes = env->GetMethodID(stringClass, "getBytes", "()[B");
+    if (!getBytes || env->ExceptionCheck()) {
+        env->DeleteLocalRef(stringClass);
+        return "";
+    }
+
     jbyteArray jStringBytesArray = (jbyteArray) env->CallObjectMethod(jString, getBytes);
+    if (!jStringBytesArray || env->ExceptionCheck()) {
+        env->DeleteLocalRef(stringClass);
+        return "";
+    }
+
     jsize length = env->GetArrayLength(jStringBytesArray);
+    if (length < 0 || env->ExceptionCheck()) {
+        env->DeleteLocalRef(jStringBytesArray);
+        env->DeleteLocalRef(stringClass);
+        return "";
+    }
+    if (length == 0) {
+        env->DeleteLocalRef(jStringBytesArray);
+        env->DeleteLocalRef(stringClass);
+        return "";
+    }
+
     jbyte* jStringBytes = env->GetByteArrayElements(jStringBytesArray, nullptr);
-    std::string stdString((char *)jStringBytes, length);
+    if (!jStringBytes || env->ExceptionCheck()) {
+        if (jStringBytes)
+            env->ReleaseByteArrayElements(jStringBytesArray, jStringBytes, JNI_ABORT);
+        env->DeleteLocalRef(jStringBytesArray);
+        env->DeleteLocalRef(stringClass);
+        return "";
+    }
+
+    string result((char*) jStringBytes, (size_t) length);
     env->ReleaseByteArrayElements(jStringBytesArray, jStringBytes, JNI_ABORT);
-    return stdString;
+    env->DeleteLocalRef(jStringBytesArray);
+    env->DeleteLocalRef(stringClass);
+    return result;
 }
 
 /* Get characters before first occurrence of the delim in a std:string. */
@@ -66,10 +101,27 @@ string replace_null_with_space(string str) {
 
 /* Get class name of a jclazz object with a call to `Class.getName()`. */
 string get_class_name(JNIEnv *env, jclass clazz) {
+    if (!clazz || env->ExceptionCheck()) return "";
+
     jclass classClass = env->FindClass("java/lang/Class");
+    if (!classClass) return "";
+
     jmethodID getName = env->GetMethodID(classClass, "getName", "()Ljava/lang/String;");
+    if (!getName || env->ExceptionCheck()) {
+        env->DeleteLocalRef(classClass);
+        return "";
+    }
+
     jstring className = (jstring) env->CallObjectMethod(clazz, getName);
-    return jstring_to_stdstr(env, className);
+    if (!className || env->ExceptionCheck()) {
+        env->DeleteLocalRef(classClass);
+        return "";
+    }
+
+    string result = jstring_to_stdstr(env, className);
+    env->DeleteLocalRef(className);
+    env->DeleteLocalRef(classClass);
+    return result;
 }
 
 
