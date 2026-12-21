@@ -67,12 +67,22 @@ public final class WcWidth {
             if (following >= limit || (chars[following] != VARIATION_SELECTOR_EMOJI && chars[following] != VARIATION_SELECTOR_TEXT)) return 1;
         }
         final int properties = UnicodeTables.properties(codePoint);
-        final int width = UnicodeTables.width(properties);
+        int width = UnicodeTables.width(properties);
         if (width == 0) return 0;
         // A character that is not at a grapheme cluster boundary belongs to the cell before it.
         if (index > 0 && !GraphemeBreak.isBoundary(chars, 0, index, codePoint)) return 0;
 
         final int next = index + Character.charCount(codePoint);
+        // A prepended character takes the width of the base character that it joins when that base is wider, so a
+        // Prepend plus a wide ideograph is one 2-column cell and not a 1-column cell holding a wide character.
+        if (graphemeClusters && UnicodeTables.graphemeBreak(properties) == UnicodeTables.GRAPHEME_BREAK_PREPEND && next < limit) {
+            final int followingCodePoint = codePointAt(chars, next, limit);
+            if (!(followingCodePoint >= 0x20 && followingCodePoint < 0x7F)
+                && !GraphemeBreak.isBoundary(chars, 0, next, followingCodePoint)) {
+                final int followingWidth = UnicodeTables.width(UnicodeTables.properties(followingCodePoint));
+                if (followingWidth > width) width = followingWidth;
+            }
+        }
         if (next < limit && UnicodeTables.hasVariationSequence(properties)) {
             if (width == 1 && chars[next] == VARIATION_SELECTOR_EMOJI) return 2;
             if (width == 2 && chars[next] == VARIATION_SELECTOR_TEXT) return 1;
@@ -104,13 +114,38 @@ public final class WcWidth {
         if (codePoint == KEYCAP || (REGIONAL_INDICATOR_FIRST <= codePoint && codePoint <= REGIONAL_INDICATOR_LAST)) return true;
         if (!isExtendedPictographic(codePoint)) return false;
         final int next = index + Character.charCount(codePoint);
-        if (next < limit && chars[next] == VARIATION_SELECTOR_EMOJI) return true;
-        return width(codePoint) == 2;
+        if (next < limit) {
+            if (chars[next] == VARIATION_SELECTOR_TEXT) return false;
+            if (chars[next] == VARIATION_SELECTOR_EMOJI) return true;
+        }
+        return UnicodeTables.isEmojiPresentation(UnicodeTables.properties(codePoint)) || width(codePoint) == 2;
     }
 
     /** Tells if a code point may belong to the cell before it. Printable ASCII always starts a cell. */
     public static boolean mayJoinCell(int codePoint) {
         return codePoint >= 0x80;
+    }
+
+    /**
+     * Tells if {@code codePoint} can join the preceding cell by a grapheme break rule other than GB9b. A leading
+     * prepended character is handled separately by the row, so that ordinary wide characters can skip the boundary
+     * scan when no prepended character is present.
+     */
+    static boolean canJoinPreviousCell(int codePoint) {
+        if (codePoint >= 0x20 && codePoint < 0x7F) return false;
+        final int properties = UnicodeTables.properties(codePoint);
+        if (UnicodeTables.isEmojiModifier(properties) || UnicodeTables.isExtendedPictographic(properties)) return true;
+        final int graphemeBreak = UnicodeTables.graphemeBreak(properties);
+        if (graphemeBreak == UnicodeTables.GRAPHEME_BREAK_EXTEND
+            || graphemeBreak == UnicodeTables.GRAPHEME_BREAK_SPACINGMARK
+            || graphemeBreak == UnicodeTables.GRAPHEME_BREAK_ZWJ
+            || graphemeBreak == UnicodeTables.GRAPHEME_BREAK_REGIONAL_INDICATOR
+            || graphemeBreak == UnicodeTables.GRAPHEME_BREAK_L
+            || graphemeBreak == UnicodeTables.GRAPHEME_BREAK_V
+            || graphemeBreak == UnicodeTables.GRAPHEME_BREAK_T
+            || graphemeBreak == UnicodeTables.GRAPHEME_BREAK_LV
+            || graphemeBreak == UnicodeTables.GRAPHEME_BREAK_LVT) return true;
+        return UnicodeTables.indicConjunctBreak(properties) == UnicodeTables.INDIC_CONJUNCT_BREAK_CONSONANT;
     }
 
     /** Tells if {@code codePoint} can change the width of the cell that it is added to. */

@@ -426,7 +426,7 @@ public final class TerminalEmulator {
     /** DECCOLM was set, the terminal has 132 columns. */
     private static final int COLUMN_MODE_WIDE = 2;
 
-    /** DECSET 40. DECCOLM only works while this is set. */
+    /** DECSET 40. Remembered for DECRQM; DECCOLM itself works independently, as on other terminals. */
     private boolean mAllow80To132;
 
     /** The column mode that DECCOLM chose, one of the COLUMN_MODE constants. */
@@ -457,7 +457,18 @@ public final class TerminalEmulator {
         if ((mEffect & TextStyle.CHARACTER_ATTRIBUTE_STRIKETHROUGH) != 0) sgr.append(";9");
         appendSgrColor(sgr, mForeColor, 30, 90, 38);
         appendSgrColor(sgr, mBackColor, 40, 100, 48);
+        appendSgrUnderlineColor(sgr, mUnderlineColor);
         return sgr.toString();
+    }
+
+    private static void appendSgrUnderlineColor(StringBuilder sgr, int color) {
+        if (color == TextStyle.COLOR_INDEX_FOREGROUND) return;
+        if ((color & 0xff000000) == 0xff000000) {
+            sgr.append(";58;2;").append((color >> 16) & 0xff)
+                .append(';').append((color >> 8) & 0xff).append(';').append(color & 0xff);
+        } else if (color >= 0 && color < 256) {
+            sgr.append(";58;5;").append(color);
+        }
     }
 
     private static void appendSgrColor(StringBuilder sgr, int color, int normalBase, int brightBase, int extendedCode) {
@@ -764,7 +775,7 @@ public final class TerminalEmulator {
      */
     public int effectiveColumns(int viewColumns) {
         switch (mColumnMode) {
-            case COLUMN_MODE_WIDE: return COLUMNS_IN_WIDE_MODE;
+            case COLUMN_MODE_WIDE: return Math.min(COLUMNS_IN_WIDE_MODE, viewColumns);
             case COLUMN_MODE_NARROW: return Math.min(COLUMNS_IN_NARROW_MODE, viewColumns);
             default: return viewColumns;
         }
@@ -1030,7 +1041,7 @@ public final class TerminalEmulator {
                     mSession.onBell();
                 break;
             case 8: // Backspace (BS, ^H).
-                cursorBack(1);
+                backspace();
                 break;
             case 9: // Horizontal tab (HT, \t) - move to next tab stop, but not past edge of screen
                 // XXX: Should perhaps use color if writing to new cells. Try with
@@ -1191,7 +1202,7 @@ public final class TerminalEmulator {
                                     long style = getStyle();
                                     for (int row = top - 1; row < bottom; row++)
                                         for (int col = left - 1; col < right; col++)
-                                            if (!selective || !isCellProtectedFromErase(row, col, true) || mProtectedMode != PROTECTED_MODE_DEC)
+                                            if (!selective || !isCellProtectedFromErase(row, col, true))
                                                 mScreen.setChar(col, row, fillChar, keepVisualAttributes ? mScreen.getStyleAt(row, col) : style);
                                 }
                                 break;
@@ -2156,8 +2167,6 @@ public final class TerminalEmulator {
             case 1: // Application Cursor Keys (DECCKM).
                 break;
             case 3: // Set: 132 column mode. Reset: 80 column mode. ANSI name: DECCOLM.
-                // Like in xterm it only works while DECSET 40 allows it.
-                if (!mAllow80To132) break;
                 setColumnMode(setting ? COLUMN_MODE_WIDE : COLUMN_MODE_NARROW);
                 // Sets the left, right, top and bottom scrolling margins to their default positions, which is important for
                 // the "reset" utility to really reset the terminal:
@@ -2372,8 +2381,7 @@ public final class TerminalEmulator {
             }
         } else {
             if (newCursorRow == mBottomMargin) {
-                // Outside the left and right margins the cursor stops at the bottom margin instead of scrolling.
-                if (mCursorCol >= mLeftMargin && mCursorCol < mRightMargin) scrollDownOneLine();
+                scrollDownOneLine();
                 newCursorRow = mBottomMargin - 1;
             }
             setCursorRow(newCursorRow);
@@ -2449,9 +2457,6 @@ public final class TerminalEmulator {
             case 'c': // RIS - Reset to Initial State (http://vt100.net/docs/vt510-rm/RIS).
                 reset();
                 mConformanceLevel = 65;
-                // Like xterm, a reset also leaves the 132 columns, but only when DECSET 40 allowed it.
-                if (mAllow80To132 && mColumnMode == COLUMN_MODE_WIDE) setColumnMode(COLUMN_MODE_NARROW);
-                mAllow80To132 = false;
                 mMainBuffer.clearTranscript();
                 blockClear(0, 0, mColumns, mRows);
                 setCursorPosition(0, 0);
@@ -2460,9 +2465,9 @@ public final class TerminalEmulator {
                 doLinefeed();
                 break;
             case 'E': // Next line (http://www.vt100.net/docs/vt510-rm/NEL).
-                // The old column decides about scrolling, so move down first.
+                // Move down first, then to the first column of the page, or of the margins in origin mode.
                 doLinefeed();
-                carriageReturn();
+                setCursorCol(isDecsetInternalBitSet(DECSET_BIT_ORIGIN_MODE) ? mLeftMargin : 0);
                 break;
             case 'F': // Cursor to lower-left corner of screen
                 setCursorRowCol(0, mBottomMargin - 1);
@@ -3883,6 +3888,56 @@ public final class TerminalEmulator {
             }
         }
 
+        writeCodePointToScreen(codePoint);
+    }
+
+    /**
+     * Shows text that the keyboard sent while the terminal does local echo (SRM reset). It is written directly to the
+     * screen without going through the control sequence parser, so it cannot disturb a partial UTF-8 or escape sequence
+     * that is arriving from the pty at the same time.
+     */
+    public void appendLocalEcho(String text) {
+        if (text == null || text.isEmpty()) return;
+        for (int i = 0; i < text.length(); ) {
+            final int codePoint = text.codePointAt(i);
+            i += Character.charCount(codePoint);
+            switch (codePoint) {
+                case '\r':
+                    carriageReturn();
+                    doLinefeed();
+                    break;
+                case '\n':
+                    // A CRLF pair is echoed as one line break, the CR already moved to the next line.
+                    break;
+                case '\t':
+                    tabToNextStop();
+                    break;
+                case 8:
+                case 127:
+                    eraseLastLocalEchoCharacter();
+                    break;
+                default:
+                    if (codePoint >= 0x20 && (codePoint < 0x7F || codePoint > 0x9F)) writeCodePointToScreen(codePoint);
+                    break;
+            }
+        }
+    }
+
+    private void eraseLastLocalEchoCharacter() {
+        int column;
+        if (mAboutToAutoWrap) {
+            mAboutToAutoWrap = false;
+            column = mCursorCol;
+        } else {
+            if (mCursorCol == 0) return;
+            column = mCursorCol - 1;
+        }
+        mScreen.setChar(column, mCursorRow, ' ', getStyle());
+        setCursorCol(column);
+    }
+
+    /** Draws an already decoded and character set translated code point at the cursor. */
+    private void writeCodePointToScreen(int codePoint) {
         final boolean autoWrap = isDecsetInternalBitSet(DECSET_BIT_AUTOWRAP);
         // The cell that a combining character or a character of an emoji sequence belongs to.
         final int cellColumn = mCursorCol - (mAboutToAutoWrap ? 0 : 1);
@@ -3926,12 +3981,15 @@ public final class TerminalEmulator {
         // TODO: Check if there are thread synchronization issues with mCursorCol and mCursorRow, possibly causing others bugs too.
         if (column < 0) column = 0;
 
-        // U+FE0F makes a narrow emoji wide and U+FE0E makes a wide one narrow, and the cursor has to follow the cell.
+        // A character that joins the cell before it can make that cell wider: U+FE0F widens a narrow emoji and a base
+        // after a prepended character takes its own width. The cursor has to follow the cell.
         int widerBy = 0;
-        if (displayWidth <= 0 && WcWidth.isVariationSelector(codePoint)) {
-            widerBy = mScreen.cellWidthWith(column, mCursorRow, codePoint) - mScreen.cellWidth(column, mCursorRow);
-            // Without a column left of the right margin the cell stays narrow.
-            if (widerBy > 0 && column + mScreen.cellWidth(column, mCursorRow) + widerBy > mRightMargin) return;
+        if (displayWidth <= 0) {
+            final int cellWidthBefore = mScreen.cellWidth(column, mCursorRow);
+            final int cellWidthAfter = mScreen.cellWidthWith(column, mCursorRow, codePoint);
+            widerBy = cellWidthAfter - cellWidthBefore;
+            // Without a column left of the right margin the cell cannot grow.
+            if (widerBy > 0 && column + cellWidthBefore + widerBy > mRightMargin) return;
         }
 
         if (mInsertMode && widerBy > 0) {
@@ -4004,16 +4062,14 @@ public final class TerminalEmulator {
         return String.format(Locale.US, "rgb:%04x/%04x/%04x", r, g, b);
     }
 
-    /** Move up, stopping at the top margin when the cursor starts inside the scroll region. */
+    /** Move up, limited only by the top of the screen like xterm; scroll margins do not limit it. */
     private void moveCursorUp(int rows) {
-        int limit = mCursorRow >= mTopMargin ? mTopMargin : 0;
-        setCursorRow(Math.max(limit, mCursorRow - rows));
+        setCursorRow(Math.max(0, mCursorRow - rows));
     }
 
-    /** Move down, stopping at the bottom margin when the cursor starts inside the scroll region. */
+    /** Move down, limited only by the bottom of the screen like xterm; scroll margins do not limit it. */
     private void moveCursorDown(int rows) {
-        int limit = mCursorRow < mBottomMargin ? mBottomMargin - 1 : mRows - 1;
-        setCursorRow(Math.min(limit, mCursorRow + rows));
+        setCursorRow(Math.min(mRows - 1, mCursorRow + rows));
     }
 
     /**
@@ -4028,6 +4084,26 @@ public final class TerminalEmulator {
             mAboutToAutoWrap = false;
         }
         mCursorCol = nextTabStop(1);
+    }
+
+    /**
+     * Backspace (BS, ^H). Moves left, and to the end of the previous row when the cursor is at the left margin and that
+     * row was wrapped, as xterm does. The reverse-wrap modes use the CUB implementation below.
+     */
+    private void backspace() {
+        if (isDecsetInternalBitSet(DECSET_BIT_REVERSE_WRAP) || isDecsetInternalBitSet(DECSET_BIT_REVERSE_WRAP_EXTENDED)) {
+            cursorBack(1);
+            return;
+        }
+        if (mCursorCol == mLeftMargin) {
+            int previousRow = mCursorRow - 1;
+            if (previousRow >= 0 && mScreen.getLineWrap(previousRow)) {
+                mScreen.clearLineWrap(previousRow);
+                setCursorRowCol(previousRow, mRightMargin - 1);
+                return;
+            }
+        }
+        if (mCursorCol > 0) setCursorCol(mCursorCol - 1);
     }
 
     /** Go to the left margin, or to the screen edge when left of the margin and origin mode is off. */
@@ -4082,8 +4158,6 @@ public final class TerminalEmulator {
         int bottom = mBottomMargin - 1;
         int col = mCursorCol;
         int row = mCursorRow;
-        // A cursor that is already left of the left margin may go to the screen edge.
-        if (mCursorCol < left) left = 0;
 
         boolean lineChecked = false;
         int count = n;
@@ -4183,6 +4257,9 @@ public final class TerminalEmulator {
 
     /** Reset terminal state so user can interact with it regardless of present state. */
     public void reset() {
+        final boolean columnModeChanged = mColumnMode != COLUMN_MODE_VIEW;
+        mColumnMode = COLUMN_MODE_VIEW;
+        mAllow80To132 = false;
         setCursorStyle();
         mCursorBlinkRequested = null;
         mCursorStyleRequested = false;
@@ -4231,6 +4308,11 @@ public final class TerminalEmulator {
         clearTerminalControlArgs();
         clearOscTypeVariables();
         mITermImage = null;
+
+        if (columnModeChanged) {
+            resizeTo(effectiveColumns(mViewColumns), mRows);
+            mSession.onEmulatorResized(mColumns, mRows, mCellWidthPixels, mCellHeightPixels);
+        }
     }
 
     public String getSelectedText(int x1, int y1, int x2, int y2) {

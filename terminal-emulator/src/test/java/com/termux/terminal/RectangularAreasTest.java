@@ -60,6 +60,11 @@ public class RectangularAreasTest extends TerminalTestCase {
 		withTerminalSized(3, 3).enterString("ABCD\033[1\"qE\033[0\"qFGHI\033[1;1;2;10${").assertLinesAre("   ", " E ", "GHI");
 	}
 
+	/** ISO protection with SPA and EPA is kept by the selective DECSERA erase too. */
+	public void testSelectiveEraseInRectangleKeepsIsoProtectedCells() {
+		withTerminalSized(4, 2).enterString("AB\033VCD\033W").enterString("\033[1;1;2;4${").assertLinesAre("  CD", "    ");
+	}
+
 	/** http://vt100.net/docs/vt510-rm/DECCRA */
 	public void testRectangularCopy() {
 		// "${CSI}${SRC_TOP};${SRC_LEFT};${SRC_BOTTOM};${SRC_RIGHT};${SRC_PAGE};${DST_TOP};${DST_LEFT};${DST_PAGE}\$v"

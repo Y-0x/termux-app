@@ -32,6 +32,13 @@ public final class TerminalSession extends TerminalOutput {
 
     private static final int MSG_NEW_INPUT = 1;
     private static final int MSG_PROCESS_EXITED = 4;
+    private static final int MSG_INPUT_EOF = 5;
+
+    /** Set on the main thread when the waiter saw the shell exit; the session ends after the pty output is drained. */
+    private boolean mProcessExited;
+    private int mPendingExitCode;
+    private boolean mInputEof;
+    private boolean mSessionFinished;
 
     public final String mHandle = UUID.randomUUID().toString();
 
@@ -143,6 +150,8 @@ public final class TerminalSession extends TerminalOutput {
                     }
                 } catch (Exception e) {
                     // Ignore, just shutting down.
+                } finally {
+                    mMainThreadHandler.sendEmptyMessage(MSG_INPUT_EOF);
                 }
             }
         }.start();
@@ -343,37 +352,60 @@ public final class TerminalSession extends TerminalOutput {
 
         final byte[] mReceiveBuffer = new byte[64 * 1024];
 
+        private void drainProcessOutput() {
+            boolean appended = false;
+            int bytesRead;
+            while ((bytesRead = mProcessToTerminalIOQueue.read(mReceiveBuffer, false)) > 0) {
+                mEmulator.append(mReceiveBuffer, bytesRead);
+                appended = true;
+            }
+            if (appended) notifyScreenUpdate();
+        }
+
+        private void finishSessionWhenReady() {
+            if (mSessionFinished || !mProcessExited || !mInputEof) return;
+            drainProcessOutput();
+            mSessionFinished = true;
+
+            final int exitCode = mPendingExitCode;
+            cleanupResources(exitCode);
+
+            String exitDescription = "\r\n[Process completed";
+            if (exitCode > 0) {
+                // Non-zero process exit.
+                exitDescription += " (code " + exitCode + ")";
+            } else if (exitCode < 0) {
+                // Negated signal.
+                exitDescription += " (signal " + (-exitCode) + ")";
+            }
+            exitDescription += " - press Enter]";
+
+            byte[] bytesToWrite = exitDescription.getBytes(StandardCharsets.UTF_8);
+            mEmulator.append(bytesToWrite, bytesToWrite.length);
+            notifyScreenUpdate();
+
+            mClient.onSessionFinished(TerminalSession.this);
+        }
+
         @Override
         public void handleMessage(Message msg) {
-            int bytesRead = mProcessToTerminalIOQueue.read(mReceiveBuffer, false);
-            if (bytesRead > 0) {
-                mEmulator.append(mReceiveBuffer, bytesRead);
-                notifyScreenUpdate();
+            if (mSessionFinished || mEmulator == null) return;
+            if (msg.what == MSG_NEW_INPUT) {
+                drainProcessOutput();
+                finishSessionWhenReady();
+                return;
             }
-
             if (msg.what == MSG_PROCESS_EXITED) {
-                int exitCode = (Integer) msg.obj;
-                cleanupResources(exitCode);
-
-                // Output that arrived after the read above is still queued, show it before the exit message.
-                bytesRead = mProcessToTerminalIOQueue.read(mReceiveBuffer, false);
-                if (bytesRead > 0) mEmulator.append(mReceiveBuffer, bytesRead);
-
-                String exitDescription = "\r\n[Process completed";
-                if (exitCode > 0) {
-                    // Non-zero process exit.
-                    exitDescription += " (code " + exitCode + ")";
-                } else if (exitCode < 0) {
-                    // Negated signal.
-                    exitDescription += " (signal " + (-exitCode) + ")";
-                }
-                exitDescription += " - press Enter]";
-
-                byte[] bytesToWrite = exitDescription.getBytes(StandardCharsets.UTF_8);
-                mEmulator.append(bytesToWrite, bytesToWrite.length);
-                notifyScreenUpdate();
-
-                mClient.onSessionFinished(TerminalSession.this);
+                mProcessExited = true;
+                mPendingExitCode = (Integer) msg.obj;
+                drainProcessOutput();
+                finishSessionWhenReady();
+                return;
+            }
+            if (msg.what == MSG_INPUT_EOF) {
+                mInputEof = true;
+                drainProcessOutput();
+                finishSessionWhenReady();
             }
         }
 

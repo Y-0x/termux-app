@@ -191,9 +191,9 @@ public class TerminalRowTest extends TestCase {
 	}
 
 	public void testSurrogateCharsWithNormalDisplayWidth() {
-		// These requires a UTF-16 surrogate pair, and has a display width of one.
-		int first = 0x1D306;
-		int second = 0x1D307;
+		// These require a UTF-16 surrogate pair and have a display width of one.
+		int first = TWO_JAVA_CHARS_DISPLAY_WIDTH_ONE_1;
+		int second = TWO_JAVA_CHARS_DISPLAY_WIDTH_ONE_2;
 		// Assert the above statement:
 		assertEquals(2, Character.toChars(first).length);
 		assertEquals(2, Character.toChars(second).length);

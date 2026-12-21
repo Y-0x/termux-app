@@ -78,4 +78,31 @@ public class WcWidthTest extends TestCase {
 		assertWidthIs(2, 0x1F643); // UPSIDE-DOWN FACE (Unicode 8).
 	}
 
+	public void testGraphemeClusterWidths() {
+		// Thumbs up followed by a skin tone is one 2-column cell, the modifier has width 0.
+		String thumbs = "\uD83D\uDC4D\uD83C\uDFFB";
+		char[] chars = thumbs.toCharArray();
+		assertEquals(2, WcWidth.width(chars, 0, chars.length, true));
+		assertEquals(0, WcWidth.width(chars, 2, chars.length, true));
+
+		// The variation selector between the base and the skin tone does not break the sequence.
+		String pointingUp = "\u261D\uFE0F\uD83C\uDFFB";
+		chars = pointingUp.toCharArray();
+		assertEquals(2, WcWidth.width(chars, 0, chars.length, true));
+		assertEquals(0, WcWidth.width(chars, 2, chars.length, true));
+
+		// U+FE0E requests the text presentation of a default emoji and U+FE0F the emoji presentation of a text symbol.
+		chars = "\u2764\uFE0E".toCharArray();
+		assertEquals(1, WcWidth.width(chars, 0, chars.length, true));
+		assertFalse(WcWidth.isEmojiPresentation(chars, 0, chars.length));
+		chars = "\u2764\uFE0F".toCharArray();
+		assertEquals(2, WcWidth.width(chars, 0, chars.length, true));
+		assertTrue(WcWidth.isEmojiPresentation(chars, 0, chars.length));
+
+		// A prepended character and a wide ideograph form one 2-column cell.
+		chars = "\u0600\u4E2D".toCharArray();
+		assertEquals(2, WcWidth.width(chars, 0, chars.length, true));
+		assertEquals(0, WcWidth.width(chars, 1, chars.length, true));
+	}
+
 }

@@ -36,8 +36,9 @@ final class GraphemeBreak {
         if ((left == UnicodeTables.GRAPHEME_BREAK_LVT || left == UnicodeTables.GRAPHEME_BREAK_T)
             && right == UnicodeTables.GRAPHEME_BREAK_T) return false;
         // A skin tone is part of the cell before it only when that is an emoji that can have one, as in UTS #51. Anywhere
-        // else it is an emoji of its own.
-        if (UnicodeTables.isEmojiModifier(properties) && !UnicodeTables.isEmojiModifierBase(beforeProperties)) return true;
+        // else it is an emoji of its own. A variation selector or another extending character may sit between the base
+        // and the modifier, so look past those before deciding.
+        if (UnicodeTables.isEmojiModifier(properties) && !hasEmojiModifierBaseBefore(chars, from, end)) return true;
         // GB9 and GB9a.
         if (right == UnicodeTables.GRAPHEME_BREAK_EXTEND || right == UnicodeTables.GRAPHEME_BREAK_ZWJ
             || right == UnicodeTables.GRAPHEME_BREAK_SPACINGMARK) return false;
@@ -55,6 +56,47 @@ final class GraphemeBreak {
         }
         // GB999.
         return true;
+    }
+
+    /**
+     * Tells if the code points before {@code end} end in an emoji modifier base, optionally followed by extending
+     * characters such as a variation selector or combining marks. Another skin tone modifier stops the search.
+     */
+    private static boolean hasEmojiModifierBaseBefore(char[] chars, int from, int end) {
+        for (int i = end; i > from; ) {
+            final int previous = Character.codePointBefore(chars, i);
+            final int previousProperties = UnicodeTables.properties(previous);
+            if (UnicodeTables.isEmojiModifierBase(previousProperties)) return true;
+            if (UnicodeTables.isEmojiModifier(previousProperties)) return false;
+            if (UnicodeTables.graphemeBreak(previousProperties) != UnicodeTables.GRAPHEME_BREAK_EXTEND) return false;
+            i -= Character.charCount(previous);
+        }
+        return false;
+    }
+
+    /**
+     * Tells if a code point can change the width of a cell when grapheme clustering is toggled. Printable ASCII never
+     * takes part in a grapheme cluster, so rows made only of ASCII can keep their layout.
+     */
+    static boolean affectsClustering(int codePoint) {
+        if (codePoint >= 0x20 && codePoint < 0x7F) return false;
+        final int properties = UnicodeTables.properties(codePoint);
+        if (UnicodeTables.isEmojiModifier(properties)) return true;
+        final int graphemeBreak = UnicodeTables.graphemeBreak(properties);
+        if (graphemeBreak == UnicodeTables.GRAPHEME_BREAK_EXTEND) {
+            // Variation selectors and emoji modifiers change a cell width even though they are extending characters.
+            return codePoint == 0xFE0E || codePoint == 0xFE0F || UnicodeTables.width(properties) != 0;
+        }
+        if (graphemeBreak == UnicodeTables.GRAPHEME_BREAK_ZWJ
+            || graphemeBreak == UnicodeTables.GRAPHEME_BREAK_REGIONAL_INDICATOR
+            || graphemeBreak == UnicodeTables.GRAPHEME_BREAK_PREPEND
+            || graphemeBreak == UnicodeTables.GRAPHEME_BREAK_SPACINGMARK
+            || graphemeBreak == UnicodeTables.GRAPHEME_BREAK_L
+            || graphemeBreak == UnicodeTables.GRAPHEME_BREAK_V
+            || graphemeBreak == UnicodeTables.GRAPHEME_BREAK_T
+            || graphemeBreak == UnicodeTables.GRAPHEME_BREAK_LV
+            || graphemeBreak == UnicodeTables.GRAPHEME_BREAK_LVT) return true;
+        return UnicodeTables.indicConjunctBreak(properties) != UnicodeTables.INDIC_CONJUNCT_BREAK_NONE;
     }
 
     private static boolean isControl(int graphemeBreak) {
