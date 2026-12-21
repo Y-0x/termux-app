@@ -109,6 +109,19 @@ static void write_child_error(const char* action, const char* value)
     }
 }
 
+static void reset_signal_handlers(void)
+{
+    struct sigaction action;
+    memset(&action, 0, sizeof(action));
+    action.sa_handler = SIG_DFL;
+    sigemptyset(&action.sa_mask);
+
+    for (int signal_number = 1; signal_number < 65; ++signal_number) {
+        if (signal_number == SIGKILL || signal_number == SIGSTOP) continue;
+        sigaction(signal_number, &action, NULL);
+    }
+}
+
 static void close_extra_fds(void)
 {
 #ifdef __NR_close_range
@@ -220,6 +233,7 @@ static int create_subprocess(JNIEnv* env,
         sigset_t signals_to_unblock;
         sigfillset(&signals_to_unblock);
         sigprocmask(SIG_UNBLOCK, &signals_to_unblock, 0);
+        reset_signal_handlers();
 
         close(ptm);
         if (setsid() < 0) _exit(1);
