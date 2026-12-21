@@ -1202,7 +1202,7 @@ public final class TerminalEmulator {
                                     long style = getStyle();
                                     for (int row = top - 1; row < bottom; row++)
                                         for (int col = left - 1; col < right; col++)
-                                            if (!selective || !isCellProtectedFromErase(row, col, true) || mProtectedMode != PROTECTED_MODE_DEC)
+                                            if (!selective || !isCellProtectedFromErase(row, col, true))
                                                 mScreen.setChar(col, row, fillChar, keepVisualAttributes ? mScreen.getStyleAt(row, col) : style);
                                 }
                                 break;
