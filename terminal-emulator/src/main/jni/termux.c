@@ -196,6 +196,8 @@ JNIEXPORT jint JNICALL Java_com_termux_terminal_JNI_createSubprocess(
         jint cell_width,
         jint cell_height)
 {
+    if (!cmd || !cwd) return throw_runtime_exception(env, "Null command or working directory");
+
     jsize size = args ? (*env)->GetArrayLength(env, args) : 0;
     char** argv = NULL;
     if (size > 0) {
@@ -235,6 +237,11 @@ JNIEXPORT jint JNICALL Java_com_termux_terminal_JNI_createSubprocess(
     int procId = 0;
     char* cmd_cwd = jstring_to_utf8(env, cwd);
     char* cmd_utf8 = jstring_to_utf8(env, cmd);
+    if (!cmd_cwd || !cmd_utf8) {
+        free(cmd_cwd);
+        free(cmd_utf8);
+        return throw_runtime_exception(env, "jstring_to_utf8() failed for command or working directory");
+    }
     int ptm = create_subprocess(env, cmd_utf8, cmd_cwd, argv, envp, &procId, rows, columns, cell_width, cell_height);
     free(cmd_cwd);
     free(cmd_utf8);
