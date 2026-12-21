@@ -73,34 +73,62 @@ public final class WcWidth {
         if (index > 0 && !GraphemeBreak.isBoundary(chars, 0, index, codePoint)) return 0;
 
         final int next = index + Character.charCount(codePoint);
-        // A prepended character takes the width of the base character that it joins when that base is wider, so a
-        // Prepend plus a wide ideograph is one 2-column cell and not a 1-column cell holding a wide character.
-        if (graphemeClusters && UnicodeTables.graphemeBreak(properties) == UnicodeTables.GRAPHEME_BREAK_PREPEND && next < limit) {
-            width = prependClusterWidth(chars, index, next, limit, width);
-        }
         if (next < limit && UnicodeTables.hasVariationSequence(properties)) {
-            if (width == 1 && chars[next] == VARIATION_SELECTOR_EMOJI) return 2;
-            if (width == 2 && chars[next] == VARIATION_SELECTOR_TEXT) return 1;
+            if (width == 1 && chars[next] == VARIATION_SELECTOR_EMOJI) width = 2;
+            else if (width == 2 && chars[next] == VARIATION_SELECTOR_TEXT) width = 1;
+        }
+        if (next >= limit) return width;
+        return clusterWidth(chars, index, next, limit, properties, width);
+    }
+
+    /**
+     * The width of the grapheme cluster that starts at {@code start}, after the first code point was measured.
+     * A spacing combining mark after a base character or an Indic conjunct takes one more column, capped at 2, as in
+     * wcwidth. A Prepend character takes the widest width of the cluster it joins.
+     */
+    private static int clusterWidth(char[] chars, int start, int next, int limit, int firstProperties, int width) {
+        final boolean firstIsPrepend = UnicodeTables.graphemeBreak(firstProperties) == UnicodeTables.GRAPHEME_BREAK_PREPEND;
+        boolean sawBase = !firstIsPrepend && !isMark(firstProperties);
+        boolean sawLink = false;
+        for (int i = next; i < limit; ) {
+            final int codePoint = codePointAt(chars, i, limit);
+            if (GraphemeBreak.isBoundary(chars, start, i, codePoint)) break;
+            final int properties = UnicodeTables.properties(codePoint);
+            final int after = i + Character.charCount(codePoint);
+            int codePointWidth = UnicodeTables.width(properties);
+            if (after < limit && UnicodeTables.hasVariationSequence(properties)) {
+                if (codePointWidth == 1 && chars[after] == VARIATION_SELECTOR_EMOJI) codePointWidth = 2;
+                else if (codePointWidth == 2 && chars[after] == VARIATION_SELECTOR_TEXT) codePointWidth = 1;
+            }
+            if (firstIsPrepend && codePointWidth > width) width = codePointWidth;
+
+            if (UnicodeTables.isGraphemeLink(properties)
+                || UnicodeTables.indicConjunctBreak(properties) == UnicodeTables.INDIC_CONJUNCT_BREAK_LINKER) {
+                sawLink = true;
+            } else if (isSpacingMark(properties)) {
+                if (sawBase) width = Math.max(width, 2);
+            } else if (codePointWidth > 0) {
+                if (sawLink) {
+                    width = Math.max(width, 2);
+                    sawLink = false;
+                }
+                if (!isMark(properties)) sawBase = true;
+            }
+            i = after;
         }
         return width;
     }
 
-    /** The width of a grapheme cluster that starts with a Prepend character. */
-    private static int prependClusterWidth(char[] chars, int start, int next, int limit, int width) {
-        for (int i = next; i < limit; ) {
-            final int followingCodePoint = codePointAt(chars, i, limit);
-            if (GraphemeBreak.isBoundary(chars, 0, i, followingCodePoint)) break;
-            final int followingProperties = UnicodeTables.properties(followingCodePoint);
-            int followingWidth = UnicodeTables.width(followingProperties);
-            final int afterFollowing = i + Character.charCount(followingCodePoint);
-            if (afterFollowing < limit && UnicodeTables.hasVariationSequence(followingProperties)) {
-                if (followingWidth == 1 && chars[afterFollowing] == VARIATION_SELECTOR_EMOJI) followingWidth = 2;
-                else if (followingWidth == 2 && chars[afterFollowing] == VARIATION_SELECTOR_TEXT) followingWidth = 1;
-            }
-            if (followingWidth > width) width = followingWidth;
-            i = afterFollowing;
-        }
-        return width;
+    private static boolean isMark(int properties) {
+        final int category = UnicodeTables.category(properties);
+        return category == UnicodeTables.CATEGORY_MN || category == UnicodeTables.CATEGORY_MC
+            || category == UnicodeTables.CATEGORY_ME;
+    }
+
+    private static boolean isSpacingMark(int properties) {
+        return (UnicodeTables.graphemeBreak(properties) == UnicodeTables.GRAPHEME_BREAK_SPACINGMARK
+            || UnicodeTables.category(properties) == UnicodeTables.CATEGORY_MC)
+            && !UnicodeTables.isGraphemeLink(properties);
     }
 
     static boolean isExtendedPictographic(int codePoint) {

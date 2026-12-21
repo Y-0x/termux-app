@@ -114,6 +114,38 @@ public class WcWidthTest extends TestCase {
 		assertEquals(0, WcWidth.width(chars, 1, chars.length, true));
 	}
 
+	private static void assertTerminalWidth(int expected, String text) {
+		char[] chars = text.toCharArray();
+		int total = 0;
+		for (int i = 0; i < chars.length; ) {
+			int codePoint = Character.codePointAt(chars, i);
+			int width = WcWidth.width(chars, i, chars.length, true);
+			if (width > 0) total += width;
+			i += Character.charCount(codePoint);
+		}
+		assertEquals(expected, total);
+	}
+
+	public void testComplexScriptClusterWidths() {
+		// A spacing mark or an Indic conjunct makes a two-column cluster, as in wcwidth, even when it has more
+		// code points. The first code point of the cluster reports the width and the joined marks report zero.
+		assertTerminalWidth(2, "\u0915\u093E"); // Devanagari KA + AA.
+		assertTerminalWidth(2, "\u0915\u094D\u0915"); // Devanagari KA + VIRAMA + KA.
+		assertTerminalWidth(2, "\u0915\u094D\u0915\u093F"); // Devanagari conjunct + vowel sign I.
+		assertTerminalWidth(2, "\u0915\u094D\u0915\u093E\u0902");
+		assertTerminalWidth(2, "\u0995\u09CD\u09A4\u09BF"); // Bengali conjunct + vowel sign I.
+		assertTerminalWidth(2, "\u0D15\u0D4D\u0D15\u0D3E"); // Malayalam.
+		assertTerminalWidth(2, "\u1780\u17D2\u1781\u17B6"); // Khmer.
+		assertTerminalWidth(2, "\u0E01\u0E48\u0E33"); // Thai base + tone mark + SARA AM.
+		assertTerminalWidth(2, "\uA98F\uA9C0\uA98F"); // Javanese base + pangkon + consonant.
+		assertTerminalWidth(1, "\uA98F\uA9C0"); // Javanese base + pangkon without a following consonant.
+		char[] conjunct = "\u0915\u094D\u0915\u093F".toCharArray();
+		assertEquals(2, WcWidth.width(conjunct, 0, conjunct.length, true));
+		assertEquals(0, WcWidth.width(conjunct, 1, conjunct.length, true));
+		assertEquals(0, WcWidth.width(conjunct, 2, conjunct.length, true));
+		assertEquals(0, WcWidth.width(conjunct, 3, conjunct.length, true));
+	}
+
 	public void testGraphemeLinksAreZeroWidth() {
 		// These two viramas have category Mc but are Grapheme_Link, so they must not take a column of their own.
 		assertEquals(0, WcWidth.width(0xA9C0)); // Javanese pangkon.

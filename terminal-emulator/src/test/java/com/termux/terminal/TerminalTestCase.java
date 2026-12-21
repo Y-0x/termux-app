@@ -152,11 +152,12 @@ public abstract class TerminalTestCase extends TestCase {
 			char[] text = lines[i].mText;
 			int usedChars = lines[i].getSpaceUsed();
 			int currentColumn = 0;
-			for (int j = 0; j < usedChars; j++) {
-				char c = text[j];
+			for (int j = 0; j < usedChars; ) {
+				final int codePointIndex = j;
+				char c = text[j++];
 				int codePoint;
 				if (Character.isHighSurrogate(c)) {
-					char lowSurrogate = text[++j];
+					char lowSurrogate = text[j++];
 					assertTrue("High surrogate without following low surrogate", Character.isLowSurrogate(lowSurrogate));
 					codePoint = Character.toCodePoint(c, lowSurrogate);
 				} else {
@@ -164,8 +165,9 @@ public abstract class TerminalTestCase extends TestCase {
 					codePoint = c;
 				}
 				assertFalse("Screen should never contain unassigned characters", Character.getType(codePoint) == Character.UNASSIGNED);
-				int width = WcWidth.width(codePoint);
-				assertFalse("The first column should not start with combining character", currentColumn == 0 && width < 0);
+				int ownWidth = WcWidth.width(codePoint);
+				assertFalse("The first column should not start with combining character", currentColumn == 0 && ownWidth <= 0);
+				int width = WcWidth.width(text, codePointIndex, usedChars, lines[i].graphemeClusters());
 				if (width > 0) currentColumn += width;
 			}
 			assertEquals("Line whose width does not match screens. line=" + new String(lines[i].mText, 0, lines[i].getSpaceUsed()),
