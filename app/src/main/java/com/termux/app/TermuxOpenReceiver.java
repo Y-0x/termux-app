@@ -133,9 +133,36 @@ public class TermuxOpenReceiver extends BroadcastReceiver {
             return true;
         }
 
+        private String getValidatedPath(Uri uri) throws FileNotFoundException {
+            String rawPath = uri.getPath();
+            if (DataUtils.isNullOrEmpty(rawPath)) throw new FileNotFoundException("Path is null or empty");
+            try {
+                String path = new File(rawPath).getCanonicalPath();
+                String filesPath = new File(TermuxConstants.TERMUX_FILES_DIR_PATH).getCanonicalPath();
+                String storagePath = Environment.getExternalStorageDirectory().getCanonicalPath();
+                if (!isPathInDir(path, filesPath) && !isPathInDir(path, storagePath)) {
+                    throw new IllegalArgumentException("Invalid path: " + path);
+                }
+                String errmsg = TermuxPluginUtils.checkIfAllowExternalAppsPolicyIsViolated(getContext(), LOG_TAG);
+                if (errmsg != null) throw new IllegalArgumentException(errmsg);
+                return path;
+            } catch (IOException e) {
+                throw new FileNotFoundException(e.toString());
+            }
+        }
+
+        private static boolean isPathInDir(String path, String dirPath) {
+            return path.startsWith(dirPath + File.separator);
+        }
+
         @Override
         public Cursor query(@NonNull Uri uri, String[] projection, String selection, String[] selectionArgs, String sortOrder) {
-            File file = new File(uri.getPath());
+            final File file;
+            try {
+                file = new File(getValidatedPath(uri));
+            } catch (FileNotFoundException e) {
+                throw new IllegalArgumentException(e);
+            }
 
             if (projection == null) {
                 projection = new String[]{
@@ -201,33 +228,17 @@ public class TermuxOpenReceiver extends BroadcastReceiver {
 
         @Override
         public ParcelFileDescriptor openFile(@NonNull Uri uri, @NonNull String mode) throws FileNotFoundException {
-            File file = new File(uri.getPath());
-            try {
-                String path = file.getCanonicalPath();
-                String callingPackageName = getCallingPackage();
-                Logger.logDebug(LOG_TAG, "Open file request received from " + callingPackageName + " for \"" + path + "\" with mode \"" + mode + "\"");
-                String storagePath = Environment.getExternalStorageDirectory().getCanonicalPath();
-                // See https://support.google.com/faqs/answer/7496913:
-                if (!(path.startsWith(TermuxConstants.TERMUX_FILES_DIR_PATH) || path.startsWith(storagePath))) {
-                    throw new IllegalArgumentException("Invalid path: " + path);
-                }
+            final String path = getValidatedPath(uri);
+            final File file = new File(path);
+            String callingPackageName = getCallingPackage();
+            Logger.logDebug(LOG_TAG, "Open file request received from " + callingPackageName + " for \"" + path + "\" with mode \"" + mode + "\"");
 
-                // If TermuxConstants.PROP_ALLOW_EXTERNAL_APPS property to not set to "true", then throw exception
-                String errmsg = TermuxPluginUtils.checkIfAllowExternalAppsPolicyIsViolated(getContext(), LOG_TAG);
-                if (errmsg != null) {
-                    throw new IllegalArgumentException(errmsg);
-                }
-
-                // **DO NOT** allow these files to be modified by ContentProvider exposed to external
-                // apps, since they may silently modify the values for security properties like
-                // TermuxConstants.PROP_ALLOW_EXTERNAL_APPS set by users without their explicit consent.
-                if (TermuxConstants.TERMUX_PROPERTIES_FILE_PATHS_LIST.contains(path) ||
-                    TermuxConstants.TERMUX_FLOAT_PROPERTIES_FILE_PATHS_LIST.contains(path)) {
-                    mode = "r";
-                }
-
-            } catch (IOException e) {
-                throw new IllegalArgumentException(e);
+            // **DO NOT** allow these files to be modified by ContentProvider exposed to external
+            // apps, since they may silently modify the values for security properties like
+            // TermuxConstants.PROP_ALLOW_EXTERNAL_APPS set by users without their explicit consent.
+            if (TermuxConstants.TERMUX_PROPERTIES_FILE_PATHS_LIST.contains(path) ||
+                TermuxConstants.TERMUX_FLOAT_PROPERTIES_FILE_PATHS_LIST.contains(path)) {
+                mode = "r";
             }
 
             return ParcelFileDescriptor.open(file, ParcelFileDescriptor.parseMode(mode));
