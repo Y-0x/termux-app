@@ -204,6 +204,9 @@ JNIEXPORT jint JNICALL Java_com_termux_terminal_JNI_createSubprocess(
         jint cell_height)
 {
     if (!cmd || !cwd) return throw_runtime_exception(env, "Null command or working directory");
+    if (!processIdArray || (*env)->GetArrayLength(env, processIdArray) < 1) {
+        return throw_runtime_exception(env, "processId array must have at least one element");
+    }
 
     char** argv = NULL;
     char** envp = NULL;
@@ -278,9 +281,17 @@ JNIEXPORT jint JNICALL Java_com_termux_terminal_JNI_createSubprocess(
     free(cmd_utf8);
     free_string_array(argv);
     free_string_array(envp);
+    if (ptm < 0) return -1;
 
     int* pProcId = (int*) (*env)->GetPrimitiveArrayCritical(env, processIdArray, NULL);
-    if (!pProcId) return throw_runtime_exception(env, "JNI call GetPrimitiveArrayCritical(processIdArray, &isCopy) failed");
+    if (!pProcId) {
+        if (procId > 0) {
+            kill(procId, SIGKILL);
+            while (waitpid(procId, NULL, 0) == -1 && errno == EINTR) {}
+        }
+        close(ptm);
+        return throw_runtime_exception(env, "JNI call GetPrimitiveArrayCritical(processIdArray, &isCopy) failed");
+    }
 
     *pProcId = procId;
     (*env)->ReleasePrimitiveArrayCritical(env, processIdArray, pProcId, 0);
