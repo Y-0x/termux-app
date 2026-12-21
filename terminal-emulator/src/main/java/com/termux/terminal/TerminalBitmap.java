@@ -512,21 +512,67 @@ public class TerminalBitmap {
         }
     }
 
+    /** Compute the cell-aligned bitmap size used for an inline image or sixel. */
+    static int[] computeConstrainedBitmapSize(int sourceWidth, int sourceHeight,
+                                              int cellWidth, int cellHeight, int columns) {
+        if (sourceWidth <= 0 || sourceHeight <= 0 || cellWidth <= 0 || cellHeight <= 0 || columns <= 0) {
+            return null;
+        }
+        int maxColumns = Math.min(columns, Integer.MAX_VALUE / cellWidth);
+        int maxWidth = maxColumns * cellWidth;
+        int newBitmapWidth;
+        int newBitmapHeight;
+        if (sourceWidth > maxWidth) {
+            // Fit the whole image to the screen width instead of cropping its right side.
+            newBitmapWidth = maxWidth;
+            int fittedHeight = (int) Math.max(1, Math.round((double) sourceHeight * maxWidth / sourceWidth));
+            newBitmapHeight = ((fittedHeight - 1) / cellHeight) * cellHeight + cellHeight;
+        } else {
+            // Dimensions must be multiples of the cell width and height.
+            newBitmapWidth = ((sourceWidth - 1) / cellWidth) * cellWidth + cellWidth;
+            newBitmapHeight = ((sourceHeight - 1) / cellHeight) * cellHeight + cellHeight;
+        }
+        return new int[] { newBitmapWidth, newBitmapHeight };
+    }
+
     public static Bitmap resizeBitmapConstrained(String logTag, String label, TerminalSessionClient client, Bitmap bitmap,
                                                  int bitmapWidth, int bitmapHeight,
                                                  int cellWidth, int cellHeight, int columns) {
-        // Width and height must be multiples of the cell width and height.
-        // Bitmap should not extend beyond screen width.
-        Bitmap originalBitmap = bitmap;
-        if (bitmapWidth > cellWidth * columns || (bitmapWidth % cellWidth) != 0 || (bitmapHeight % cellHeight) != 0) {
-            int newBitmapWidth = Math.min(cellWidth * columns, ((bitmapWidth - 1) / cellWidth) * cellWidth + cellWidth);
-            int newBitmapHeight = ((bitmapHeight - 1) / cellHeight) * cellHeight + cellHeight;
-            bitmap = resizeBitmap(logTag, label, client, originalBitmap, newBitmapWidth, newBitmapHeight);
-            // Only a minor display glitch if resize failed.
-            return bitmap != null ? bitmap : originalBitmap;
-        } else {
-            return originalBitmap;
+        if (bitmap == null) return null;
+        // The bitmap may be larger than the actual image area, for example a sixel buffer that grows
+        // in fixed-size increments. Trim it to the real image dimensions first.
+        int sourceWidth = Math.min(bitmapWidth, bitmap.getWidth());
+        int sourceHeight = Math.min(bitmapHeight, bitmap.getHeight());
+        int[] targetSize = computeConstrainedBitmapSize(sourceWidth, sourceHeight, cellWidth, cellHeight, columns);
+        if (targetSize == null) return null;
+        Bitmap source = bitmap;
+        if (sourceWidth != bitmap.getWidth() || sourceHeight != bitmap.getHeight()) {
+            try {
+                source = Bitmap.createBitmap(bitmap, 0, 0, sourceWidth, sourceHeight);
+            } catch (Throwable t) {
+                if (t instanceof OutOfMemoryError) System.gc();
+                Logger.logError(client, logTag, "Crop " + label + " bitmap failed: " + t.getMessage());
+                return null;
+            }
+            if (source == null) return null;
         }
+
+        int newBitmapWidth = targetSize[0];
+        int newBitmapHeight = targetSize[1];
+        if (newBitmapWidth == source.getWidth() && newBitmapHeight == source.getHeight()) {
+            return source;
+        }
+        // Scale the actual image to fill the cell-aligned bitmap. Padding it with transparent
+        // pixels instead exposed the terminal background as a black border larger than the image.
+        Bitmap result = scaleBitmap(source, newBitmapWidth, newBitmapHeight);
+        if (result == null) {
+            Logger.logError(client, logTag, "Resize " + label + " bitmap to" +
+                " width " + newBitmapWidth + " and height " + newBitmapHeight + " failed");
+            result = source;
+        } else if (source != bitmap) {
+            source.recycle();
+        }
+        return result;
     }
 
 }

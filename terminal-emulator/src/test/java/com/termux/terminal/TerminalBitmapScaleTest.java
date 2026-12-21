@@ -22,4 +22,22 @@ public class TerminalBitmapScaleTest extends TerminalTestCase {
         assertTrue(bytes <= TerminalBitmap.MAX_BITMAP_SIZE);
     }
 
+    public void testConstrainedSizeIsCellAlignedAndFitsScreen() {
+        int[] small = TerminalBitmap.computeConstrainedBitmapSize(100, 100, 11, 26, 10);
+        assertEquals(110, small[0]);
+        assertEquals(104, small[1]);
+
+        int[] wide = TerminalBitmap.computeConstrainedBitmapSize(1000, 500, 11, 20, 10);
+        assertEquals(110, wide[0]);
+        assertEquals(60, wide[1]);
+        assertEquals(0, wide[0] % 11);
+        assertEquals(0, wide[1] % 20);
+    }
+
+    public void testConstrainedSizeRejectsInvalidDimensions() {
+        assertNull(TerminalBitmap.computeConstrainedBitmapSize(0, 100, 11, 20, 10));
+        assertNull(TerminalBitmap.computeConstrainedBitmapSize(100, 100, 0, 20, 10));
+        assertNull(TerminalBitmap.computeConstrainedBitmapSize(100, 100, 11, 20, 0));
+    }
+
 }
