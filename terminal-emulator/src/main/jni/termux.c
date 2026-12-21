@@ -127,11 +127,17 @@ static int create_subprocess(JNIEnv* env,
     }
 
     // Enable UTF-8 mode and disable flow control to prevent Ctrl+S from locking up the display.
-    struct termios tios;
-    tcgetattr(ptm, &tios);
+    struct termios tios = {0};
+    if (tcgetattr(ptm, &tios) != 0) {
+        close(ptm);
+        return throw_runtime_exception(env, "tcgetattr() failed on /dev/ptmx");
+    }
     tios.c_iflag |= IUTF8;
     tios.c_iflag &= ~(IXON | IXOFF);
-    tcsetattr(ptm, TCSANOW, &tios);
+    if (tcsetattr(ptm, TCSANOW, &tios) != 0) {
+        close(ptm);
+        return throw_runtime_exception(env, "tcsetattr() failed on /dev/ptmx");
+    }
 
     /** Set initial winsize. */
     struct winsize sz = { .ws_row = (unsigned short) rows, .ws_col = (unsigned short) columns, .ws_xpixel = (unsigned short) (columns * cell_width), .ws_ypixel = (unsigned short) (rows * cell_height)};
@@ -314,8 +320,8 @@ JNIEXPORT void JNICALL Java_com_termux_terminal_JNI_setPtyWindowSize(JNIEnv* TER
 
 JNIEXPORT void JNICALL Java_com_termux_terminal_JNI_setPtyUTF8Mode(JNIEnv* TERMUX_UNUSED(env), jclass TERMUX_UNUSED(clazz), jint fd)
 {
-    struct termios tios;
-    tcgetattr(fd, &tios);
+    struct termios tios = {0};
+    if (tcgetattr(fd, &tios) != 0) return;
     if ((tios.c_iflag & IUTF8) == 0) {
         tios.c_iflag |= IUTF8;
         tcsetattr(fd, TCSANOW, &tios);
