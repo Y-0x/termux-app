@@ -5,15 +5,16 @@ import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
 import android.provider.OpenableColumns;
-import android.util.Patterns;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.util.PatternsCompat;
 
 import com.termux.R;
 import com.termux.shared.android.PackageUtils;
 import com.termux.shared.data.DataUtils;
 import com.termux.shared.data.IntentUtils;
+import com.termux.shared.file.FileUtils;
 import com.termux.shared.net.uri.UriUtils;
 import com.termux.shared.interact.MessageDialogUtils;
 import com.termux.shared.net.uri.UriScheme;
@@ -57,7 +58,7 @@ public class FileReceiverActivity extends AppCompatActivity {
     static boolean isSharedTextAnUrl(String sharedText) {
         if (sharedText == null || sharedText.isEmpty()) return false;
 
-        return Patterns.WEB_URL.matcher(sharedText).matches()
+        return PatternsCompat.WEB_URL.matcher(sharedText).matches()
             || Pattern.matches("magnet:\\?xt=urn:btih:.*?", sharedText);
     }
 
@@ -211,9 +212,21 @@ public class FileReceiverActivity extends AppCompatActivity {
             return null;
         }
 
+        final String safeFileName = FileUtils.sanitizeFileName(attachmentFileName, false, false);
+        if (DataUtils.isNullOrEmpty(safeFileName) || safeFileName.equals(".") || safeFileName.equals("..")) {
+            showErrorDialogAndQuit("Invalid file name: " + attachmentFileName);
+            return null;
+        }
+
         try {
-            final File outFile = new File(receiveDir, attachmentFileName);
-            try (FileOutputStream f = new FileOutputStream(outFile)) {
+            final String receiveDirCanonicalPath = receiveDir.getCanonicalPath();
+            final File outFile = new File(receiveDir, safeFileName);
+            final String outFileCanonicalPath = outFile.getCanonicalPath();
+            if (!outFileCanonicalPath.startsWith(receiveDirCanonicalPath + File.separator)) {
+                showErrorDialogAndQuit("Invalid file name: " + attachmentFileName);
+                return null;
+            }
+            try (FileOutputStream f = new FileOutputStream(outFileCanonicalPath)) {
                 byte[] buffer = new byte[4096];
                 int readBytes;
                 while ((readBytes = in.read(buffer)) > 0) {

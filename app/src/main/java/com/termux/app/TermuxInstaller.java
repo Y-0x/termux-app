@@ -157,6 +157,7 @@ final class TermuxInstaller {
                     final List<Pair<String, String>> symlinks = new ArrayList<>(50);
 
                     final byte[] zipBytes = loadZipBytes();
+                    final String stagingPrefix = new File(TERMUX_STAGING_PREFIX_DIR_PATH).getCanonicalPath() + File.separator;
                     try (ZipInputStream zipInput = new ZipInputStream(new ByteArrayInputStream(zipBytes))) {
                         ZipEntry zipEntry;
                         while ((zipEntry = zipInput.getNextEntry()) != null) {
@@ -168,10 +169,13 @@ final class TermuxInstaller {
                                     if (parts.length != 2)
                                         throw new RuntimeException("Malformed symlink line: " + line);
                                     String oldPath = parts[0];
-                                    String newPath = TERMUX_STAGING_PREFIX_DIR_PATH + "/" + parts[1];
-                                    symlinks.add(Pair.create(oldPath, newPath));
+                                    File symlinkFile = new File(TERMUX_STAGING_PREFIX_DIR_PATH, parts[1]);
+                                    String symlinkPath = symlinkFile.getCanonicalPath();
+                                    if (!symlinkPath.startsWith(stagingPrefix))
+                                        throw new RuntimeException("Invalid symlink path: " + parts[1]);
+                                    symlinks.add(Pair.create(oldPath, symlinkPath));
 
-                                    error = ensureDirectoryExists(new File(newPath).getParentFile());
+                                    error = ensureDirectoryExists(symlinkFile.getParentFile());
                                     if (error != null) {
                                         showBootstrapErrorDialog(activity, whenDone, Error.getErrorMarkdownString(error));
                                         return;
@@ -180,6 +184,9 @@ final class TermuxInstaller {
                             } else {
                                 String zipEntryName = zipEntry.getName();
                                 File targetFile = new File(TERMUX_STAGING_PREFIX_DIR_PATH, zipEntryName);
+                                String targetPath = targetFile.getCanonicalPath();
+                                if (!targetPath.startsWith(stagingPrefix))
+                                    throw new RuntimeException("Invalid zip entry path: " + zipEntryName);
                                 boolean isDirectory = zipEntry.isDirectory();
 
                                 error = ensureDirectoryExists(isDirectory ? targetFile : targetFile.getParentFile());
@@ -189,7 +196,7 @@ final class TermuxInstaller {
                                 }
 
                                 if (!isDirectory) {
-                                    try (FileOutputStream outStream = new FileOutputStream(targetFile)) {
+                                    try (FileOutputStream outStream = new FileOutputStream(targetPath)) {
                                         int readBytes;
                                         while ((readBytes = zipInput.read(buffer)) != -1)
                                             outStream.write(buffer, 0, readBytes);
@@ -197,7 +204,7 @@ final class TermuxInstaller {
                                     if (zipEntryName.startsWith("bin/") || zipEntryName.startsWith("libexec") ||
                                         zipEntryName.startsWith("lib/apt/apt-helper") || zipEntryName.startsWith("lib/apt/methods")) {
                                         //noinspection OctalInteger
-                                        Os.chmod(targetFile.getAbsolutePath(), 0700);
+                                        Os.chmod(targetPath, 0700);
                                     }
                                 }
                             }
