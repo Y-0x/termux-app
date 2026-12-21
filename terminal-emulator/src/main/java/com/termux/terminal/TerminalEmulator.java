@@ -4098,8 +4098,6 @@ public final class TerminalEmulator {
         int bottom = mBottomMargin - 1;
         int col = mCursorCol;
         int row = mCursorRow;
-        // A cursor that is already left of the left margin may go to the screen edge.
-        if (mCursorCol < left) left = 0;
 
         boolean lineChecked = false;
         int count = n;
