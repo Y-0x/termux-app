@@ -565,6 +565,15 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_readNative(JNIEnv *en
     if (fd < 0) {
         return getJniResult(env, logTitle, -1, "readNative(): Invalid fd \"" + to_string(fd) + "\" passed");
     }
+    if (!dataArray) {
+        return getJniResult(env, logTitle, -1, "readNative(): data passed is null");
+    }
+
+    int bytes = env->GetArrayLength(dataArray);
+    if (checkJniException(env)) return NULL;
+    if (bytes <= 0) {
+        return getJniResult(env, logTitle, 0);
+    }
 
     jbyte* data = env->GetByteArrayElements(dataArray, nullptr);
     if (checkJniException(env)) return NULL;
@@ -573,20 +582,18 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_readNative(JNIEnv *en
     }
 
     jbyte* current = data;
-    int bytes = env->GetArrayLength(dataArray);
-    if (checkJniException(env)) return NULL;
     int bytesRead = 0;
     while (bytesRead < bytes) {
         int waitErrno = 0;
         int ready = wait_for_socket_ready(fd, POLLIN, deadline, &waitErrno);
         if (ready == 0) {
-            env->ReleaseByteArrayElements(dataArray, data, 0);
+            env->ReleaseByteArrayElements(dataArray, data, JNI_ABORT);
             if (checkJniException(env)) return NULL;
             return getJniResult(env, logTitle, -1,
                                 "readNative(): Deadline \"" + to_string(deadline) + "\" timeout");
         }
         if (ready < 0) {
-            env->ReleaseByteArrayElements(dataArray, data, 0);
+            env->ReleaseByteArrayElements(dataArray, data, JNI_ABORT);
             if (checkJniException(env)) return NULL;
             return getJniResult(env, logTitle, -1, waitErrno, "readNative(): Failed to wait for data on fd " + to_string(fd));
         }
@@ -602,7 +609,7 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_readNative(JNIEnv *en
         if (ret == -1) {
             if (deadline > 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) continue;
             int errnoBackup = errno;
-            env->ReleaseByteArrayElements(dataArray, data, 0);
+            env->ReleaseByteArrayElements(dataArray, data, JNI_ABORT);
             if (checkJniException(env)) return NULL;
             return getJniResult(env, logTitle, -1, errnoBackup, "readNative(): Failed to read on fd "  + to_string(fd));
         }
@@ -632,6 +639,15 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_sendNative(JNIEnv *en
     if (fd < 0) {
         return getJniResult(env, logTitle, -1, "sendNative(): Invalid fd \"" + to_string(fd) + "\" passed");
     }
+    if (!dataArray) {
+        return getJniResult(env, logTitle, -1, "sendNative(): data passed is null");
+    }
+
+    int bytes = env->GetArrayLength(dataArray);
+    if (checkJniException(env)) return NULL;
+    if (bytes <= 0) {
+        return getJniResult(env, logTitle);
+    }
 
     jbyte* data = env->GetByteArrayElements(dataArray, nullptr);
     if (checkJniException(env)) return NULL;
@@ -640,8 +656,6 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_sendNative(JNIEnv *en
     }
 
     jbyte* current = data;
-    int bytes = env->GetArrayLength(dataArray);
-    if (checkJniException(env)) return NULL;
     while (bytes > 0) {
         int waitErrno = 0;
         int ready = wait_for_socket_ready(fd, POLLOUT, deadline, &waitErrno);
