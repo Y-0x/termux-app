@@ -2457,9 +2457,6 @@ public final class TerminalEmulator {
             case 'c': // RIS - Reset to Initial State (http://vt100.net/docs/vt510-rm/RIS).
                 reset();
                 mConformanceLevel = 65;
-                // Like xterm, a reset also leaves the 132 columns, but only when DECSET 40 allowed it.
-                if (mAllow80To132 && mColumnMode == COLUMN_MODE_WIDE) setColumnMode(COLUMN_MODE_NARROW);
-                mAllow80To132 = false;
                 mMainBuffer.clearTranscript();
                 blockClear(0, 0, mColumns, mRows);
                 setCursorPosition(0, 0);
@@ -4183,6 +4180,9 @@ public final class TerminalEmulator {
 
     /** Reset terminal state so user can interact with it regardless of present state. */
     public void reset() {
+        final boolean columnModeChanged = mColumnMode != COLUMN_MODE_VIEW;
+        mColumnMode = COLUMN_MODE_VIEW;
+        mAllow80To132 = false;
         setCursorStyle();
         mCursorBlinkRequested = null;
         mCursorStyleRequested = false;
@@ -4231,6 +4231,11 @@ public final class TerminalEmulator {
         clearTerminalControlArgs();
         clearOscTypeVariables();
         mITermImage = null;
+
+        if (columnModeChanged) {
+            resizeTo(effectiveColumns(mViewColumns), mRows);
+            mSession.onEmulatorResized(mColumns, mRows, mCellWidthPixels, mCellHeightPixels);
+        }
     }
 
     public String getSelectedText(int x1, int y1, int x2, int y2) {
