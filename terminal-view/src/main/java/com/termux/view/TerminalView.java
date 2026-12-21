@@ -1424,7 +1424,12 @@ public final class TerminalView extends View {
 
         if (mTerminalCursorBlinkerRate == 0) {
             mClient.logVerbose(LOG_TAG, "Cursor blinker disabled");
+            mTerminalCursorBlinkerWanted = false;
             stopTerminalCursorBlinker();
+            if (mEmulator != null) {
+                mEmulator.setCursorBlinkState(true);
+                invalidate();
+            }
         }
 
         return result;
@@ -1518,9 +1523,9 @@ public final class TerminalView extends View {
     private void updateTerminalCursorBlinker() {
         if (!mTerminalCursorBlinkerWanted || mTerminalCursorBlinkerScheduled || mEmulator == null) return;
         if (!mEmulator.isCursorEnabled() || !mEmulator.isCursorBlinking()) return;
+        if (mTerminalCursorBlinkerRate < TERMINAL_CURSOR_BLINK_RATE_MIN || mTerminalCursorBlinkerRate > TERMINAL_CURSOR_BLINK_RATE_MAX) return;
 
-        final int blinkRate = (mTerminalCursorBlinkerRate >= TERMINAL_CURSOR_BLINK_RATE_MIN && mTerminalCursorBlinkerRate <= TERMINAL_CURSOR_BLINK_RATE_MAX)
-            ? mTerminalCursorBlinkerRate : TERMINAL_CURSOR_BLINK_RATE_DEFAULT;
+        final int blinkRate = mTerminalCursorBlinkerRate;
 
         if (TERMINAL_VIEW_KEY_LOGGING_ENABLED)
             mClient.logVerbose(LOG_TAG, "Starting cursor blinker with the blink rate " + blinkRate);
