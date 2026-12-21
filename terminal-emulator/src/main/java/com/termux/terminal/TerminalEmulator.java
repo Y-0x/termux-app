@@ -450,7 +450,10 @@ public final class TerminalEmulator {
         if ((mEffect & TextStyle.CHARACTER_ATTRIBUTE_BOLD) != 0) sgr.append(";1");
         if ((mEffect & TextStyle.CHARACTER_ATTRIBUTE_DIM) != 0) sgr.append(";2");
         if ((mEffect & TextStyle.CHARACTER_ATTRIBUTE_ITALIC) != 0) sgr.append(";3");
-        if ((mEffect & TextStyle.CHARACTER_ATTRIBUTE_UNDERLINE) != 0) sgr.append(";4");
+        if ((mEffect & TextStyle.CHARACTER_ATTRIBUTE_UNDERLINE) != 0) {
+            sgr.append(";4");
+            if (mUnderlineStyle > 1) sgr.append(':').append(mUnderlineStyle);
+        }
         if ((mEffect & TextStyle.CHARACTER_ATTRIBUTE_BLINK) != 0) sgr.append(";5");
         if ((mEffect & TextStyle.CHARACTER_ATTRIBUTE_INVERSE) != 0) sgr.append(";7");
         if ((mEffect & TextStyle.CHARACTER_ATTRIBUTE_INVISIBLE) != 0) sgr.append(";8");
@@ -553,6 +556,9 @@ public final class TerminalEmulator {
      * @see TextStyle
      */
     int mForeColor, mBackColor, mUnderlineColor;
+
+    /** The SGR 4 underline style: 0 for none, 1 for single and 2-5 for the other kitty underline styles. */
+    private int mUnderlineStyle;
 
     /** Current {@link TextStyle} effect. */
     int mEffect;
@@ -2536,6 +2542,7 @@ public final class TerminalEmulator {
         state.mSavedForeColor = mForeColor;
         state.mSavedBackColor = mBackColor;
         state.mSavedUnderlineColor = mUnderlineColor;
+        state.mSavedUnderlineStyle = mUnderlineStyle;
         state.mSavedDecFlags = mCurrentDecSetFlags;
         state.mUseLineDrawingG0 = mUseLineDrawingG0;
         state.mUseLineDrawingG1 = mUseLineDrawingG1;
@@ -2551,6 +2558,7 @@ public final class TerminalEmulator {
         mForeColor = state.mSavedForeColor;
         mBackColor = state.mSavedBackColor;
         mUnderlineColor = state.mSavedUnderlineColor;
+        mUnderlineStyle = state.mSavedUnderlineStyle;
         // Only the pending wrap flag and origin mode are restored, auto wrap mode itself is not.
         int mask = DECSET_BIT_ORIGIN_MODE;
         mCurrentDecSetFlags = (mCurrentDecSetFlags & ~mask) | (state.mSavedDecFlags & mask);
@@ -2938,6 +2946,7 @@ public final class TerminalEmulator {
                 mForeColor = TextStyle.COLOR_INDEX_FOREGROUND;
                 mBackColor = TextStyle.COLOR_INDEX_BACKGROUND;
                 mUnderlineColor = TextStyle.COLOR_INDEX_FOREGROUND;
+                mUnderlineStyle = 0;
                 mEffect = 0;
             } else if (code == 1) {
                 mEffect |= TextStyle.CHARACTER_ATTRIBUTE_BOLD;
@@ -2952,12 +2961,15 @@ public final class TerminalEmulator {
                     if (mArgs[i] == 0) {
                         // No underline.
                         mEffect &= ~TextStyle.CHARACTER_ATTRIBUTE_UNDERLINE;
+                        mUnderlineStyle = 0;
                     } else {
                         // Different variations of underlines: https://sw.kovidgoyal.net/kitty/underlines/
                         mEffect |= TextStyle.CHARACTER_ATTRIBUTE_UNDERLINE;
+                        mUnderlineStyle = (mArgs[i] >= 1 && mArgs[i] <= 5) ? mArgs[i] : 1;
                     }
                 } else {
                     mEffect |= TextStyle.CHARACTER_ATTRIBUTE_UNDERLINE;
+                    mUnderlineStyle = 1;
                 }
             } else if (code == 5) {
                 mEffect |= TextStyle.CHARACTER_ATTRIBUTE_BLINK;
@@ -2977,6 +2989,7 @@ public final class TerminalEmulator {
                 mEffect &= ~TextStyle.CHARACTER_ATTRIBUTE_ITALIC;
             } else if (code == 24) { // underline: none
                 mEffect &= ~TextStyle.CHARACTER_ATTRIBUTE_UNDERLINE;
+                mUnderlineStyle = 0;
             } else if (code == 25) { // blink: none
                 mEffect &= ~TextStyle.CHARACTER_ATTRIBUTE_BLINK;
             } else if (code == 27) { // image: positive
@@ -4274,6 +4287,7 @@ public final class TerminalEmulator {
         mForeColor = mSavedStateMain.mSavedForeColor = mSavedStateAlt.mSavedForeColor = TextStyle.COLOR_INDEX_FOREGROUND;
         mBackColor = mSavedStateMain.mSavedBackColor = mSavedStateAlt.mSavedBackColor = TextStyle.COLOR_INDEX_BACKGROUND;
         mUnderlineColor = mSavedStateMain.mSavedUnderlineColor = mSavedStateAlt.mSavedUnderlineColor = TextStyle.COLOR_INDEX_FOREGROUND;
+        mUnderlineStyle = mSavedStateMain.mSavedUnderlineStyle = mSavedStateAlt.mSavedUnderlineStyle = 0;
         setDefaultTabStops();
 
         mUseLineDrawingG0 = mUseLineDrawingG1 = false;
@@ -4341,7 +4355,7 @@ public final class TerminalEmulator {
     static final class SavedScreenState {
         /** Saved state of the cursor position, Used to implement the save/restore cursor position escape sequences. */
         int mSavedCursorRow, mSavedCursorCol;
-        int mSavedEffect, mSavedForeColor, mSavedBackColor, mSavedUnderlineColor;
+        int mSavedEffect, mSavedForeColor, mSavedBackColor, mSavedUnderlineColor, mSavedUnderlineStyle;
         int mSavedDecFlags;
         boolean mSavedAboutToAutoWrap;
         boolean mUseLineDrawingG0, mUseLineDrawingG1, mUseLineDrawingUsesG0 = true;
