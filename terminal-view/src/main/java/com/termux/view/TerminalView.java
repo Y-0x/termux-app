@@ -793,6 +793,7 @@ public final class TerminalView extends View {
         } else if (event.isSystem() && (!mClient.shouldBackButtonBeMappedToEscape() || keyCode != KeyEvent.KEYCODE_BACK)) {
             return super.onKeyDown(keyCode, event);
         } else if (event.getAction() == KeyEvent.ACTION_MULTIPLE && keyCode == KeyEvent.KEYCODE_UNKNOWN) {
+            if (mEmulator.isKeyboardLocked()) return true;
             String characters = event.getCharacters();
             mTermSession.write(characters);
             echoInput(characters);
