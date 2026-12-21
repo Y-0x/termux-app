@@ -28,13 +28,21 @@ string jstring_to_stdstr(JNIEnv *env, jstring jString) {
     jclass stringClass = env->GetObjectClass(jString);
     if (!stringClass) return "";
 
-    jmethodID getBytes = env->GetMethodID(stringClass, "getBytes", "()[B");
+    jmethodID getBytes = env->GetMethodID(stringClass, "getBytes", "(Ljava/lang/String;)[B");
     if (!getBytes || env->ExceptionCheck()) {
         env->DeleteLocalRef(stringClass);
         return "";
     }
 
-    jbyteArray jStringBytesArray = (jbyteArray) env->CallObjectMethod(jString, getBytes);
+    jstring utf8Charset = env->NewStringUTF("UTF-8");
+    if (!utf8Charset || env->ExceptionCheck()) {
+        if (utf8Charset) env->DeleteLocalRef(utf8Charset);
+        env->DeleteLocalRef(stringClass);
+        return "";
+    }
+
+    jbyteArray jStringBytesArray = (jbyteArray) env->CallObjectMethod(jString, getBytes, utf8Charset);
+    env->DeleteLocalRef(utf8Charset);
     if (!jStringBytesArray || env->ExceptionCheck()) {
         env->DeleteLocalRef(stringClass);
         return "";
