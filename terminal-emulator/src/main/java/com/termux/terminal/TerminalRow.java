@@ -336,23 +336,6 @@ public final class TerminalRow {
         if (columnToSet  < 0 || columnToSet >= mStyle.length)
             throw new IllegalArgumentException("TerminalRow.setChar(): columnToSet=" + columnToSet + ", codePoint=" + codePoint + ", style=" + style);
 
-        invalidateBidiLayout();
-        mStyle[columnToSet] = style;
-
-        if (!mHasTerminalBitmap && TextStyle.isTerminalBitmap(style)) {
-            mHasTerminalBitmap = true;
-        }
-        if (!mMayContainRtlOrBidi && isRtlOrBidiCodePoint(codePoint)) {
-            mMayContainRtlOrBidi = true;
-        }
-        if (codePoint >= 0x80 && GraphemeBreak.affectsClustering(codePoint)) {
-            mHasClusteringCharacters = true;
-        }
-        if (mGraphemeClusters && !mHasPrependCharacter && codePoint >= 0x80
-            && UnicodeTables.graphemeBreak(UnicodeTables.properties(codePoint)) == UnicodeTables.GRAPHEME_BREAK_PREPEND) {
-            mHasPrependCharacter = true;
-        }
-
         // A character that joins a cell counts like a combining character.
         final int newCodePointDisplayWidth = joinsCell ? 0 : WcWidth.width(codePoint, mGraphemeClusters);
 
@@ -361,6 +344,7 @@ public final class TerminalRow {
             if (codePoint >= Character.MIN_SUPPLEMENTARY_CODE_POINT || newCodePointDisplayWidth != 1) {
                 mHasNonOneWidthOrSurrogateChars = true;
             } else {
+                applyCellStyleAndFlags(columnToSet, codePoint, style);
                 mText[columnToSet] = (char) codePoint;
                 return;
             }
@@ -408,6 +392,8 @@ public final class TerminalRow {
             if (combiningCharsCount >= MAX_COMBINING_CHARACTERS_PER_COLUMN)
                 return;
         }
+
+        applyCellStyleAndFlags(columnToSet, codePoint, style);
 
         // Find how many chars this column will need
         int newCharactersUsedForColumn = Character.charCount(codePoint);
@@ -477,6 +463,26 @@ public final class TerminalRow {
                 System.arraycopy(text, newNextNextColumnIndex, text, newNextColumnIndex, mSpaceUsed - newNextNextColumnIndex);
                 mSpaceUsed -= nextLen;
             }
+        }
+    }
+
+    /** Applies the style and row flags of a character only once it is known to be accepted into the row. */
+    private void applyCellStyleAndFlags(int columnToSet, int codePoint, long style) {
+        invalidateBidiLayout();
+        mStyle[columnToSet] = style;
+
+        if (!mHasTerminalBitmap && TextStyle.isTerminalBitmap(style)) {
+            mHasTerminalBitmap = true;
+        }
+        if (!mMayContainRtlOrBidi && isRtlOrBidiCodePoint(codePoint)) {
+            mMayContainRtlOrBidi = true;
+        }
+        if (codePoint >= 0x80 && GraphemeBreak.affectsClustering(codePoint)) {
+            mHasClusteringCharacters = true;
+        }
+        if (mGraphemeClusters && !mHasPrependCharacter && codePoint >= 0x80
+            && UnicodeTables.graphemeBreak(UnicodeTables.properties(codePoint)) == UnicodeTables.GRAPHEME_BREAK_PREPEND) {
+            mHasPrependCharacter = true;
         }
     }
 

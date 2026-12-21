@@ -449,6 +449,22 @@ public class TerminalRowTest extends TestCase {
 		assertEquals('Y', spacingMark.mText[spacingMark.findStartOfColumn(3)]);
 	}
 
+	public void testRejectedCharactersDoNotChangeCellStyle() {
+		long boldStyle = TextStyle.encode(TextStyle.COLOR_INDEX_FOREGROUND,
+			TextStyle.COLOR_INDEX_BACKGROUND, TextStyle.CHARACTER_ATTRIBUTE_BOLD);
+		TerminalRow line = new TerminalRow(4, TextStyle.NORMAL);
+		line.setChar(0, 'a', TextStyle.NORMAL);
+		for (int i = 0; i < 15; i++) line.setChar(0, 0x0301, TextStyle.NORMAL);
+		line.setChar(0, 0x0301, boldStyle);
+		assertEquals(TextStyle.NORMAL, line.getStyle(0));
+
+		TerminalRow lastColumn = new TerminalRow(4, TextStyle.NORMAL);
+		lastColumn.adoptGraphemeClusters(true);
+		lastColumn.setChar(3, 0x2764, TextStyle.NORMAL);
+		lastColumn.setChar(3, 0xFE0F, boldStyle);
+		assertEquals(TextStyle.NORMAL, lastColumn.getStyle(3));
+	}
+
 	public void testInsertWideAtLastColumn() {
 		row.setChar(COLUMNS - 2, 'Z', 0);
 		row.setChar(COLUMNS - 1, 'a', 0);
