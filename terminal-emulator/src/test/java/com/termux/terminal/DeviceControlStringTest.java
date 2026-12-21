@@ -44,6 +44,15 @@ public class DeviceControlStringTest extends TerminalTestCase {
 		assertEnteringStringGivesResponse("\033P$qm\033\\", "\033P1$r0;4;58;5;123m\033\\");
 	}
 
+	public void testReportSgrIncludesUnderlineStyle() {
+		withTerminalSized(3, 3).enterString("\033[4:3m");
+		assertEnteringStringGivesResponse("\033P$qm\033\\", "\033P1$r0;4:3m\033\\");
+		enterString("\033[4:0m");
+		assertEnteringStringGivesResponse("\033P$qm\033\\", "\033P1$r0m\033\\");
+		enterString("\033[4:5m\033[24m");
+		assertEnteringStringGivesResponse("\033P$qm\033\\", "\033P1$r0m\033\\");
+	}
+
 	public void testReallyLongDeviceControlString() {
 		withTerminalSized(3, 3).enterString("\033P");
 		for (int i = 0; i < 10000; i++) {
