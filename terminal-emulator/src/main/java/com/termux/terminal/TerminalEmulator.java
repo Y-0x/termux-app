@@ -1041,7 +1041,7 @@ public final class TerminalEmulator {
                     mSession.onBell();
                 break;
             case 8: // Backspace (BS, ^H).
-                cursorBack(1);
+                backspace();
                 break;
             case 9: // Horizontal tab (HT, \t) - move to next tab stop, but not past edge of screen
                 // XXX: Should perhaps use color if writing to new cells. Try with
@@ -4012,7 +4012,26 @@ public final class TerminalEmulator {
         return String.format(Locale.US, "rgb:%04x/%04x/%04x", r, g, b);
     }
 
-    /** Go to the left margin, or to the screen edge when left of the margin and origin mode is off. */
+    /**
+     * Backspace (BS, ^H). Moves left, and to the end of the previous row when the cursor is at the left margin and that
+     * row was wrapped, as xterm does. The reverse-wrap modes use the CUB implementation below.
+     */
+    private void backspace() {
+        if (isDecsetInternalBitSet(DECSET_BIT_REVERSE_WRAP) || isDecsetInternalBitSet(DECSET_BIT_REVERSE_WRAP_EXTENDED)) {
+            cursorBack(1);
+            return;
+        }
+        if (mCursorCol == mLeftMargin) {
+            int previousRow = mCursorRow - 1;
+            if (previousRow >= 0 && mScreen.getLineWrap(previousRow)) {
+                mScreen.clearLineWrap(previousRow);
+                setCursorRowCol(previousRow, mRightMargin - 1);
+                return;
+            }
+        }
+        if (mCursorCol > 0) setCursorCol(mCursorCol - 1);
+    }
+
     /**
      * Moves to the next tab stop. In the more fix mode of xterm, DECSET 41, a tab that follows text up to the right
      * edge first wraps to the next line. Curses depends on it when it draws to the end of a row and then tabs.
