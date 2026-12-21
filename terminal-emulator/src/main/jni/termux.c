@@ -209,6 +209,7 @@ JNIEXPORT jint JNICALL Java_com_termux_terminal_JNI_createSubprocess(
             if (!arg_utf8) return throw_runtime_exception(env, "jstring_to_utf8() failed for argv");
             argv[i] = strdup(arg_utf8);
             free(arg_utf8);
+            if (!argv[i]) return throw_runtime_exception(env, "strdup() failed for argv");
         }
         argv[size] = NULL;
     }
@@ -226,6 +227,7 @@ JNIEXPORT jint JNICALL Java_com_termux_terminal_JNI_createSubprocess(
             if (!env_utf8) return throw_runtime_exception(env, "jstring_to_utf8() failed for env");
             envp[i] = strdup(env_utf8);
             free(env_utf8);
+            if (!envp[i]) return throw_runtime_exception(env, "strdup() failed for env");
         }
         envp[size] = NULL;
     }
