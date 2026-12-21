@@ -143,14 +143,20 @@ string get_class_name(JNIEnv *env, jclass clazz) {
  * https://manpages.debian.org/testing/manpages/proc.5.en.html
  */
 string get_process_cmdline(const pid_t pid) {
+    if (pid <= 0) return "";
+
+    static const size_t MAX_CMDLINE_SIZE = 64 * 1024;
     string cmdline;
-    char buf[BUFSIZ];
-    size_t len;
-    char procfile[BUFSIZ];
-    sprintf(procfile, "/proc/%d/cmdline", pid);
+    char buf[4096];
+    char procfile[64];
+    if (snprintf(procfile, sizeof(procfile), "/proc/%d/cmdline", (int) pid) >= (int) sizeof(procfile)) return "";
+
     FILE *fp = fopen(procfile, "rb");
     if (fp) {
-        while ((len = fread(buf, 1, sizeof(buf), fp)) > 0) {
+        while (cmdline.size() < MAX_CMDLINE_SIZE) {
+            size_t remaining = MAX_CMDLINE_SIZE - cmdline.size();
+            size_t len = fread(buf, 1, sizeof(buf) < remaining ? sizeof(buf) : remaining, fp);
+            if (len == 0) break;
             cmdline.append(buf, len);
         }
         fclose(fp);
@@ -856,7 +862,8 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_getPeerCredNative(JNI
         return getJniResult(env, logTitle, -1, "getPeerCredNative(): " + error);
     }
 
-    string cmdline = get_process_cmdline(cred.pid);
+    string cmdline;
+    if (cred.pid > 0) cmdline = get_process_cmdline(cred.pid);
     if (!cmdline.empty()) {
         error = setStringField(env, peerCred, peerCredClazz, "pname", get_process_name_from_cmdline(cmdline));
         if (!error.empty()) {
