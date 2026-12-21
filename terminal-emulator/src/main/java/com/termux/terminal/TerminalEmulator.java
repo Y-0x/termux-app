@@ -3888,6 +3888,56 @@ public final class TerminalEmulator {
             }
         }
 
+        writeCodePointToScreen(codePoint);
+    }
+
+    /**
+     * Shows text that the keyboard sent while the terminal does local echo (SRM reset). It is written directly to the
+     * screen without going through the control sequence parser, so it cannot disturb a partial UTF-8 or escape sequence
+     * that is arriving from the pty at the same time.
+     */
+    public void appendLocalEcho(String text) {
+        if (text == null || text.isEmpty()) return;
+        for (int i = 0; i < text.length(); ) {
+            final int codePoint = text.codePointAt(i);
+            i += Character.charCount(codePoint);
+            switch (codePoint) {
+                case '\r':
+                    carriageReturn();
+                    doLinefeed();
+                    break;
+                case '\n':
+                    // A CRLF pair is echoed as one line break, the CR already moved to the next line.
+                    break;
+                case '\t':
+                    tabToNextStop();
+                    break;
+                case 8:
+                case 127:
+                    eraseLastLocalEchoCharacter();
+                    break;
+                default:
+                    if (codePoint >= 0x20 && (codePoint < 0x7F || codePoint > 0x9F)) writeCodePointToScreen(codePoint);
+                    break;
+            }
+        }
+    }
+
+    private void eraseLastLocalEchoCharacter() {
+        int column;
+        if (mAboutToAutoWrap) {
+            mAboutToAutoWrap = false;
+            column = mCursorCol;
+        } else {
+            if (mCursorCol == 0) return;
+            column = mCursorCol - 1;
+        }
+        mScreen.setChar(column, mCursorRow, ' ', getStyle());
+        setCursorCol(column);
+    }
+
+    /** Draws an already decoded and character set translated code point at the cursor. */
+    private void writeCodePointToScreen(int codePoint) {
         final boolean autoWrap = isDecsetInternalBitSet(DECSET_BIT_AUTOWRAP);
         // The cell that a combining character or a character of an emoji sequence belongs to.
         final int cellColumn = mCursorCol - (mAboutToAutoWrap ? 0 : 1);
