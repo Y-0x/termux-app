@@ -67,6 +67,8 @@ public final class TerminalRow {
     private boolean mGraphemeClusters;
     /** If the row contains a Prepend character, which can join the following character into its cell. */
     private boolean mHasPrependCharacter;
+    /** If the row may contain a character whose cell width changes with DECSET 2027. */
+    private boolean mHasClusteringCharacters;
 
     /** Tells if the widths of this row follow grapheme clusters, see {@link TerminalEmulator} DECSET 2027. */
     public boolean graphemeClusters() {
@@ -135,7 +137,7 @@ public final class TerminalRow {
      * take part in a grapheme cluster, so they can keep their layout.
      */
     private boolean dependsOnGraphemeClusters() {
-        if (!mHasNonOneWidthOrSurrogateChars) return false;
+        if (!mHasClusteringCharacters) return false;
         for (int i = 0; i < mSpaceUsed; ) {
             final char c = mText[i];
             final int codePoint;
@@ -186,6 +188,7 @@ public final class TerminalRow {
      */
     public void copyInterval(TerminalRow line, int sourceX1, int sourceX2, int destinationX) {
         mHasNonOneWidthOrSurrogateChars |= line.mHasNonOneWidthOrSurrogateChars;
+        mHasClusteringCharacters |= line.mHasClusteringCharacters;
         final int x1 = line.findStartOfColumn(sourceX1);
         final int x2 = line.findStartOfColumn(sourceX2);
         boolean startingFromSecondHalfOfWideChar = (sourceX1 > 0 && line.wideDisplayCharacterStartingAt(sourceX1 - 1));
@@ -312,6 +315,7 @@ public final class TerminalRow {
         invalidateBidiLayout();
         mHasTerminalBitmap = false;
         mHasPrependCharacter = false;
+        mHasClusteringCharacters = false;
         mLineWrap = false;
     }
 
@@ -340,6 +344,9 @@ public final class TerminalRow {
         }
         if (!mMayContainRtlOrBidi && isRtlOrBidiCodePoint(codePoint)) {
             mMayContainRtlOrBidi = true;
+        }
+        if (codePoint >= 0x80 && GraphemeBreak.affectsClustering(codePoint)) {
+            mHasClusteringCharacters = true;
         }
         if (mGraphemeClusters && !mHasPrependCharacter && codePoint >= 0x80
             && UnicodeTables.graphemeBreak(UnicodeTables.properties(codePoint)) == UnicodeTables.GRAPHEME_BREAK_PREPEND) {

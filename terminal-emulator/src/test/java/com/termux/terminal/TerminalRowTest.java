@@ -416,6 +416,39 @@ public class TerminalRowTest extends TestCase {
 		assertLineStartsWith(0x006E, 0x0303, ' ');
 	}
 
+	private static int rowWidth(TerminalRow line, int columns) {
+		int width = 0;
+		int used = line.getSpaceUsed();
+		for (int i = 0; i < used; ) {
+			int codePoint = Character.codePointAt(line.mText, i);
+			int charWidth = WcWidth.width(line.mText, i, used, line.graphemeClusters());
+			if (charWidth > 0) width += charWidth;
+			i += Character.charCount(codePoint);
+		}
+		assertEquals(columns, width);
+		return width;
+	}
+
+	public void testAdoptGraphemeClustersForBmpPrependAndSpacingMark() {
+		TerminalRow line = new TerminalRow(4, TextStyle.NORMAL);
+		line.setChar(0, 0x0600, TextStyle.NORMAL);
+		line.setChar(1, 0x0627, TextStyle.NORMAL);
+		line.adoptGraphemeClusters(true);
+		assertTrue(line.graphemeClusters());
+		rowWidth(line, 4);
+		line.setChar(3, 'X', TextStyle.NORMAL);
+		assertEquals('X', line.mText[line.findStartOfColumn(3)]);
+
+		TerminalRow spacingMark = new TerminalRow(4, TextStyle.NORMAL);
+		spacingMark.setChar(0, 0x0915, TextStyle.NORMAL);
+		spacingMark.setChar(1, 0x0903, TextStyle.NORMAL);
+		spacingMark.adoptGraphemeClusters(true);
+		assertTrue(spacingMark.graphemeClusters());
+		rowWidth(spacingMark, 4);
+		spacingMark.setChar(3, 'Y', TextStyle.NORMAL);
+		assertEquals('Y', spacingMark.mText[spacingMark.findStartOfColumn(3)]);
+	}
+
 	public void testInsertWideAtLastColumn() {
 		row.setChar(COLUMNS - 2, 'Z', 0);
 		row.setChar(COLUMNS - 1, 'a', 0);
