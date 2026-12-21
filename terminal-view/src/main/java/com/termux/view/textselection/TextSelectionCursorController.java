@@ -345,28 +345,18 @@ public class TextSelectionCursorController implements CursorController {
     private int getValidCurX(TerminalBuffer screen, int cy, int cx) {
         String line = screen.getSelectedText(0, cy, cx, cy);
         if (!TextUtils.isEmpty(line)) {
+            final boolean graphemeClusters = screen.rowGraphemeClusters(cy);
+            final char[] chars = line.toCharArray();
+            final int len = chars.length;
             int col = 0;
-            for (int i = 0, len = line.length(); i < len; i++) {
-                char ch1 = line.charAt(i);
-                if (ch1 == 0) {
-                    break;
-                }
-
-                int wc;
-                if (Character.isHighSurrogate(ch1) && i + 1 < len) {
-                    char ch2 = line.charAt(++i);
-                    wc = WcWidth.width(Character.toCodePoint(ch1, ch2));
-                } else {
-                    wc = WcWidth.width(ch1);
-                }
-
+            for (int i = 0; i < len; ) {
+                char ch1 = chars[i];
+                if (ch1 == 0) break;
+                int wc = WcWidth.width(chars, i, len, graphemeClusters);
+                i += Character.isHighSurrogate(ch1) && i + 1 < len ? 2 : 1;
+                if (wc <= 0) continue;
                 final int cend = col + wc;
-                if (cx > col && cx < cend) {
-                    return cend;
-                }
-                if (cend == col) {
-                    return col;
-                }
+                if (cx > col && cx < cend) return cend;
                 col = cend;
             }
         }

@@ -793,7 +793,10 @@ public final class TerminalView extends View {
         } else if (event.isSystem() && (!mClient.shouldBackButtonBeMappedToEscape() || keyCode != KeyEvent.KEYCODE_BACK)) {
             return super.onKeyDown(keyCode, event);
         } else if (event.getAction() == KeyEvent.ACTION_MULTIPLE && keyCode == KeyEvent.KEYCODE_UNKNOWN) {
-            mTermSession.write(event.getCharacters());
+            if (mEmulator.isKeyboardLocked()) return true;
+            String characters = event.getCharacters();
+            mTermSession.write(characters);
+            echoInput(characters);
             return true;
         } else if (keyCode == KeyEvent.KEYCODE_LANGUAGE_SWITCH) {
             return super.onKeyDown(keyCode, event);
@@ -975,15 +978,8 @@ public final class TerminalView extends View {
      * The text of keys that send an escape sequence is not shown.
      */
     private void echoInput(String text) {
-        if (mEmulator == null || !mEmulator.isLocalEcho() || text.isEmpty() || text.charAt(0) == 27) return;
-        StringBuilder visible = new StringBuilder();
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (c == '\r') visible.append("\r\n");
-            else if (c == '\t' || (c >= ' ' && c != 127)) visible.append(c);
-        }
-        byte[] bytes = visible.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        mEmulator.append(bytes, bytes.length);
+        if (mEmulator == null || !mEmulator.isLocalEcho() || text == null || text.isEmpty() || text.charAt(0) == 27) return;
+        mEmulator.appendLocalEcho(text);
         onScreenUpdated();
     }
 
@@ -1428,7 +1424,12 @@ public final class TerminalView extends View {
 
         if (mTerminalCursorBlinkerRate == 0) {
             mClient.logVerbose(LOG_TAG, "Cursor blinker disabled");
+            mTerminalCursorBlinkerWanted = false;
             stopTerminalCursorBlinker();
+            if (mEmulator != null) {
+                mEmulator.setCursorBlinkState(true);
+                invalidate();
+            }
         }
 
         return result;
@@ -1522,9 +1523,9 @@ public final class TerminalView extends View {
     private void updateTerminalCursorBlinker() {
         if (!mTerminalCursorBlinkerWanted || mTerminalCursorBlinkerScheduled || mEmulator == null) return;
         if (!mEmulator.isCursorEnabled() || !mEmulator.isCursorBlinking()) return;
+        if (mTerminalCursorBlinkerRate < TERMINAL_CURSOR_BLINK_RATE_MIN || mTerminalCursorBlinkerRate > TERMINAL_CURSOR_BLINK_RATE_MAX) return;
 
-        final int blinkRate = (mTerminalCursorBlinkerRate >= TERMINAL_CURSOR_BLINK_RATE_MIN && mTerminalCursorBlinkerRate <= TERMINAL_CURSOR_BLINK_RATE_MAX)
-            ? mTerminalCursorBlinkerRate : TERMINAL_CURSOR_BLINK_RATE_DEFAULT;
+        final int blinkRate = mTerminalCursorBlinkerRate;
 
         if (TERMINAL_VIEW_KEY_LOGGING_ENABLED)
             mClient.logVerbose(LOG_TAG, "Starting cursor blinker with the blink rate " + blinkRate);
