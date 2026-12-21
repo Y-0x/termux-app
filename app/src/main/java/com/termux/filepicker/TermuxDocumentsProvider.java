@@ -117,10 +117,15 @@ public class TermuxDocumentsProvider extends DocumentsProvider {
 
     @Override
     public String createDocument(String parentDocumentId, String mimeType, String displayName) throws FileNotFoundException {
-        File newFile = new File(parentDocumentId, displayName);
+        final File parent = getFileForDocId(parentDocumentId);
+        if (!parent.isDirectory()) {
+            throw new FileNotFoundException("Parent document is not a directory: " + parentDocumentId);
+        }
+        validateDisplayName(displayName);
+        File newFile = validateChildPath(parent, new File(parent, displayName));
         int noConflictId = 2;
         while (newFile.exists()) {
-            newFile = new File(parentDocumentId, displayName + " (" + noConflictId++ + ")");
+            newFile = validateChildPath(parent, new File(parent, displayName + " (" + noConflictId++ + ")"));
         }
         try {
             boolean succeeded;
@@ -141,6 +146,13 @@ public class TermuxDocumentsProvider extends DocumentsProvider {
     @Override
     public void deleteDocument(String documentId) throws FileNotFoundException {
         File file = getFileForDocId(documentId);
+        try {
+            if (file.getCanonicalPath().equals(BASE_DIR.getCanonicalPath())) {
+                throw new FileNotFoundException("Cannot delete the home directory");
+            }
+        } catch (IOException e) {
+            throw new FileNotFoundException(e.toString());
+        }
         if (!file.delete()) {
             throw new FileNotFoundException("Failed to delete document with id " + documentId);
         }
@@ -169,15 +181,10 @@ public class TermuxDocumentsProvider extends DocumentsProvider {
             final File file = pending.removeFirst();
             // Avoid directories outside the $HOME directory linked with symlinks (to avoid e.g. search
             // through the whole SD card).
-            boolean isInsideHome;
-            try {
-                isInsideHome = file.getCanonicalPath().startsWith(TermuxConstants.TERMUX_HOME_DIR_PATH);
-            } catch (IOException e) {
-                isInsideHome = true;
-            }
-            if (isInsideHome) {
+            if (isInsideHome(file)) {
                 if (file.isDirectory()) {
-                    Collections.addAll(pending, file.listFiles());
+                    File[] children = file.listFiles();
+                    if (children != null) Collections.addAll(pending, children);
                 } else {
                     if (file.getName().toLowerCase().contains(query)) {
                         includeFile(result, null, file);
@@ -191,7 +198,13 @@ public class TermuxDocumentsProvider extends DocumentsProvider {
 
     @Override
     public boolean isChildDocument(String parentDocumentId, String documentId) {
-        return documentId.startsWith(parentDocumentId);
+        try {
+            File parent = getFileForDocId(parentDocumentId);
+            File child = getFileForDocId(documentId);
+            return isPathInside(child.getCanonicalPath(), parent.getCanonicalPath());
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     /**
@@ -208,9 +221,60 @@ public class TermuxDocumentsProvider extends DocumentsProvider {
      * Get the file given a document id (the reverse of {@link #getDocIdForFile(File)}).
      */
     private static File getFileForDocId(String docId) throws FileNotFoundException {
-        final File f = new File(docId);
-        if (!f.exists()) throw new FileNotFoundException(f.getAbsolutePath() + " not found");
-        return f;
+        return getFileForDocId(docId, BASE_DIR);
+    }
+
+    /** Resolves a document id and rejects paths outside the home directory or symlinks escaping it. */
+    static File getFileForDocId(String docId, File baseDir) throws FileNotFoundException {
+        if (docId == null || docId.isEmpty()) throw new FileNotFoundException("Empty document id");
+        final String basePath;
+        final String canonicalPath;
+        try {
+            basePath = baseDir.getCanonicalPath();
+            canonicalPath = new File(docId).getCanonicalPath();
+        } catch (IOException e) {
+            throw new FileNotFoundException(e.toString());
+        }
+        if (!isPathInside(canonicalPath, basePath)) {
+            throw new FileNotFoundException("Document id outside home: " + docId);
+        }
+        final File canonicalFile = new File(canonicalPath);
+        if (!canonicalFile.exists()) throw new FileNotFoundException(canonicalPath + " not found");
+        return canonicalFile;
+    }
+
+    private static boolean isInsideHome(File file) {
+        try {
+            return isPathInside(file.getCanonicalPath(), BASE_DIR.getCanonicalPath());
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    private static boolean isPathInside(String path, String dirPath) {
+        return path.equals(dirPath) || path.startsWith(dirPath + File.separator);
+    }
+
+    static void validateDisplayName(String displayName) throws FileNotFoundException {
+        if (displayName == null || displayName.isEmpty() || displayName.equals(".") || displayName.equals("..")
+            || displayName.indexOf('/') >= 0 || displayName.indexOf('\0') >= 0) {
+            throw new FileNotFoundException("Invalid document name: " + displayName);
+        }
+    }
+
+    private static File validateChildPath(File parent, File child) throws FileNotFoundException {
+        final String parentPath;
+        final String childPath;
+        try {
+            parentPath = parent.getCanonicalPath();
+            childPath = child.getCanonicalPath();
+        } catch (IOException e) {
+            throw new FileNotFoundException(e.toString());
+        }
+        if (!childPath.startsWith(parentPath + File.separator)) {
+            throw new FileNotFoundException("Document path outside parent: " + child.getPath());
+        }
+        return new File(childPath);
     }
 
     private static String getMimeType(File file) {
