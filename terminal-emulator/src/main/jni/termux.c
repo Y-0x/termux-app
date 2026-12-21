@@ -203,8 +203,9 @@ JNIEXPORT jint JNICALL Java_com_termux_terminal_JNI_createSubprocess(
         if (!argv) return throw_runtime_exception(env, "Couldn't allocate argv array");
         for (int i = 0; i < size; ++i) {
             jstring arg_java_string = (jstring) (*env)->GetObjectArrayElement(env, args, i);
+            if (!arg_java_string) return throw_runtime_exception(env, "Null element in argv");
             char* arg_utf8 = jstring_to_utf8(env, arg_java_string);
-            if (arg_java_string) (*env)->DeleteLocalRef(env, arg_java_string);
+            (*env)->DeleteLocalRef(env, arg_java_string);
             if (!arg_utf8) return throw_runtime_exception(env, "jstring_to_utf8() failed for argv");
             argv[i] = strdup(arg_utf8);
             free(arg_utf8);
@@ -219,8 +220,9 @@ JNIEXPORT jint JNICALL Java_com_termux_terminal_JNI_createSubprocess(
         if (!envp) return throw_runtime_exception(env, "malloc() for envp array failed");
         for (int i = 0; i < size; ++i) {
             jstring env_java_string = (jstring) (*env)->GetObjectArrayElement(env, envVars, i);
+            if (!env_java_string) return throw_runtime_exception(env, "Null element in environment");
             char* env_utf8 = jstring_to_utf8(env, env_java_string);
-            if (env_java_string) (*env)->DeleteLocalRef(env, env_java_string);
+            (*env)->DeleteLocalRef(env, env_java_string);
             if (!env_utf8) return throw_runtime_exception(env, "jstring_to_utf8() failed for env");
             envp[i] = strdup(env_utf8);
             free(env_utf8);
