@@ -176,7 +176,14 @@ public final class WcWidth {
 
     private static int codePointAt(char[] chars, int index, int limit) {
         final char c = chars[index];
-        return Character.isHighSurrogate(c) && index + 1 < limit ? Character.toCodePoint(c, chars[index + 1]) : c;
+        if (Character.isHighSurrogate(c)) {
+            if (index + 1 < limit && Character.isLowSurrogate(chars[index + 1])) {
+                return Character.toCodePoint(c, chars[index + 1]);
+            }
+            return 0xFFFD;
+        }
+        if (Character.isLowSurrogate(c)) return 0xFFFD;
+        return c;
     }
 
     /**
@@ -190,7 +197,7 @@ public final class WcWidth {
         int count = 0;
         for (int i = start; i < end && i < chars.length;) {
             if (width(chars, i, end) <= 0) count++;
-            i += Character.isHighSurrogate(chars[i]) ? 2 : 1;
+            i += Character.isHighSurrogate(chars[i]) && i + 1 < end && Character.isLowSurrogate(chars[i + 1]) ? 2 : 1;
         }
         return count;
     }
