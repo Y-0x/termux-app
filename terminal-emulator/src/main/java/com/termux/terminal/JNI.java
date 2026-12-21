@@ -18,7 +18,7 @@ final class JNI {
      * @param cmd       The command to execute
      * @param cwd       The current working directory for the executed command
      * @param args      An array of arguments to the command
-     * @param envVars   An array of strings of the form "VAR=value" to be added to the environment of the process
+     * @param envVars   An array of strings of the form "VAR=value" for the process. These replace the inherited environment.
      * @param processId A one-element array to which the process ID of the started process will be written.
      * @return the file descriptor resulting from opening /dev/ptmx master device. The sub process will have opened the
      * slave device counterpart (/dev/pts/$N) and have it as stdint, stdout and stderr.
