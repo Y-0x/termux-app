@@ -679,7 +679,11 @@ public final class TerminalBuffer {
 
 
     public synchronized void sixelStart(int width, int height) {
-        mTerminalSixel = TerminalSixel.build(getClient(), width, height);
+        sixelStart(width, height, true);
+    }
+
+    public synchronized void sixelStart(int width, int height, boolean transparentBackground) {
+        mTerminalSixel = TerminalSixel.build(getClient(), width, height, transparentBackground);
     }
 
     public synchronized int sixelEnd(int x, int y, int cellW, int cellH) {

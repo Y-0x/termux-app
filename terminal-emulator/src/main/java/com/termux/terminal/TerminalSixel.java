@@ -79,10 +79,15 @@ public class TerminalSixel {
 
 
     public static TerminalSixel build(TerminalSessionClient client, int bitmapWidth, int bitmapHeight) {
+        return build(client, bitmapWidth, bitmapHeight, true);
+    }
+
+    public static TerminalSixel build(TerminalSessionClient client, int bitmapWidth, int bitmapHeight,
+                                      boolean transparentBackground) {
         try {
 
             Bitmap bitmap = Bitmap.createBitmap(bitmapWidth, bitmapHeight, Bitmap.Config.ARGB_8888);
-            bitmap.eraseColor(0);
+            bitmap.eraseColor(transparentBackground ? 0 : SIXEL__INITIAL_COLOR_MAP[0]);
 
             return new TerminalSixel(client, bitmap);
         } catch (Throwable t) {

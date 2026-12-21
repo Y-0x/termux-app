@@ -1692,14 +1692,19 @@ public final class TerminalEmulator {
             // command with image width and height to calculate expected capacity.
             mSixelArgsCapacity = SIXEL_ARGS__INITIAL_CAPACITY;
 
-            // The `P1; P2; P3;` arguements in `sixelDcsSetupArgs` are ignored as they are not supported currently (if ever).
-            mScreen.sixelStart(100, 100);
+            // Only `P2` (background select) is currently used. If it was not sent, keep the
+            // background transparent like before. `P2=1` is transparent and `P2=0`/`2` is opaque.
+            mScreen.sixelStart(100, 100, isSixelBackgroundTransparent(sixelDcsSetupArgs[1]));
             clearTerminalControlArgs();
         }
     }
 
+    static boolean isSixelBackgroundTransparent(int p2) {
+        return p2 < 0 || p2 == 1;
+    }
+
     private int[] getSixelDcsSetupArgs(String dcs, int index) {
-        int[] args = {/* `P1=0`/`2:1` */ 0, /* `P2=0` */ 0, /* `P3=0` */ 0};
+        int[] args = {-1, -1, -1};
 
         if (dcs.charAt(index) == 'q') return args;
 
@@ -1710,6 +1715,7 @@ public final class TerminalEmulator {
             ch = dcs.charAt(index);
             if (ch >= '0' && ch <= '9') {
                 if (incArg) { arg++; incArg = false; }
+                if (args[arg] < 0) args[arg] = 0;
                 args[arg] = args[arg] * 10 + ch - '0';
                 if (args[arg] < 0) { // Overflow.
                     break;

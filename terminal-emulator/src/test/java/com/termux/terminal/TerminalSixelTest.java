@@ -18,4 +18,11 @@ public class TerminalSixelTest extends TerminalTestCase {
         assertEquals(0xff000000, TerminalSixel.hlsToRgb(0, 0, 0));
     }
 
+    public void testSixelBackgroundSelect() {
+        assertTrue(TerminalEmulator.isSixelBackgroundTransparent(-1));
+        assertTrue(TerminalEmulator.isSixelBackgroundTransparent(1));
+        assertFalse(TerminalEmulator.isSixelBackgroundTransparent(0));
+        assertFalse(TerminalEmulator.isSixelBackgroundTransparent(2));
+    }
+
 }
