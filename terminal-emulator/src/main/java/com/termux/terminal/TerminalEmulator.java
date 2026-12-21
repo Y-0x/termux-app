@@ -457,7 +457,18 @@ public final class TerminalEmulator {
         if ((mEffect & TextStyle.CHARACTER_ATTRIBUTE_STRIKETHROUGH) != 0) sgr.append(";9");
         appendSgrColor(sgr, mForeColor, 30, 90, 38);
         appendSgrColor(sgr, mBackColor, 40, 100, 48);
+        appendSgrUnderlineColor(sgr, mUnderlineColor);
         return sgr.toString();
+    }
+
+    private static void appendSgrUnderlineColor(StringBuilder sgr, int color) {
+        if (color == TextStyle.COLOR_INDEX_FOREGROUND) return;
+        if ((color & 0xff000000) == 0xff000000) {
+            sgr.append(";58;2;").append((color >> 16) & 0xff)
+                .append(';').append((color >> 8) & 0xff).append(';').append(color & 0xff);
+        } else if (color >= 0 && color < 256) {
+            sgr.append(";58;5;").append(color);
+        }
     }
 
     private static void appendSgrColor(StringBuilder sgr, int color, int normalBase, int brightBase, int extendedCode) {

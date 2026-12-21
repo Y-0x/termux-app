@@ -39,6 +39,11 @@ public class DeviceControlStringTest extends TerminalTestCase {
 		assertCapabilityResponse("kB", "\033[Z");
 	}
 
+	public void testReportSgrIncludesUnderlineColor() {
+		withTerminalSized(3, 3).enterString("\033[4;58;5;123m");
+		assertEnteringStringGivesResponse("\033P$qm\033\\", "\033P1$r0;4;58;5;123m\033\\");
+	}
+
 	public void testReallyLongDeviceControlString() {
 		withTerminalSized(3, 3).enterString("\033P");
 		for (int i = 0; i < 10000; i++) {
