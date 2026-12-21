@@ -79,7 +79,7 @@ static int create_subprocess(JNIEnv* env,
         setsid();
 
         int pts = open(devname, O_RDWR);
-        if (pts < 0) exit(-1);
+        if (pts < 0) _exit(1);
 
         dup2(pts, 0);
         dup2(pts, 1);
