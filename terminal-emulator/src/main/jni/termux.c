@@ -255,6 +255,7 @@ static int create_subprocess(JNIEnv* env,
 
         if (chdir(cwd) != 0) {
             write_child_error("chdir", cwd);
+            _exit(1);
         }
         char* default_argv[] = { (char*) cmd, NULL };
         execvp(cmd, argv ? argv : default_argv);
