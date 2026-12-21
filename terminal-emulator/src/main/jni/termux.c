@@ -89,6 +89,21 @@ static int throw_runtime_exception(JNIEnv* env, char const* message)
     return -1;
 }
 
+static unsigned short clamp_winsize_value(jint value)
+{
+    if (value <= 0) return 0;
+    if (value > 65535) return 65535;
+    return (unsigned short) value;
+}
+
+static unsigned short winsize_pixels(jint cells, jint cell_size)
+{
+    if (cells <= 0 || cell_size <= 0) return 0;
+    int64_t pixels = (int64_t) cells * cell_size;
+    if (pixels > 65535) return 65535;
+    return (unsigned short) pixels;
+}
+
 static void free_string_array(char** strings)
 {
     if (!strings) return;
@@ -140,8 +155,16 @@ static int create_subprocess(JNIEnv* env,
     }
 
     /** Set initial winsize. */
-    struct winsize sz = { .ws_row = (unsigned short) rows, .ws_col = (unsigned short) columns, .ws_xpixel = (unsigned short) (columns * cell_width), .ws_ypixel = (unsigned short) (rows * cell_height)};
-    ioctl(ptm, TIOCSWINSZ, &sz);
+    struct winsize sz = {
+        .ws_row = clamp_winsize_value(rows),
+        .ws_col = clamp_winsize_value(columns),
+        .ws_xpixel = winsize_pixels(columns, cell_width),
+        .ws_ypixel = winsize_pixels(rows, cell_height)
+    };
+    if (ioctl(ptm, TIOCSWINSZ, &sz) != 0) {
+        close(ptm);
+        return throw_runtime_exception(env, "ioctl(TIOCSWINSZ) failed on /dev/ptmx");
+    }
 
     pid_t pid = fork();
     if (pid < 0) {
@@ -314,7 +337,13 @@ fail:
 
 JNIEXPORT void JNICALL Java_com_termux_terminal_JNI_setPtyWindowSize(JNIEnv* TERMUX_UNUSED(env), jclass TERMUX_UNUSED(clazz), jint fd, jint rows, jint cols, jint cell_width, jint cell_height)
 {
-    struct winsize sz = { .ws_row = (unsigned short) rows, .ws_col = (unsigned short) cols, .ws_xpixel = (unsigned short) (cols * cell_width), .ws_ypixel = (unsigned short) (rows * cell_height) };
+    if (fd < 0) return;
+    struct winsize sz = {
+        .ws_row = clamp_winsize_value(rows),
+        .ws_col = clamp_winsize_value(cols),
+        .ws_xpixel = winsize_pixels(cols, cell_width),
+        .ws_ypixel = winsize_pixels(rows, cell_height)
+    };
     ioctl(fd, TIOCSWINSZ, &sz);
 }
 
