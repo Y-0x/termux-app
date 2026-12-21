@@ -2,10 +2,10 @@
 """
 Generates UnicodeTables.java from the official Unicode data files.
 
-The files are downloaded from unicode.org and parsed. Every code point gets one packed property value, the width, the
-general category, the grapheme break property, the indic conjunct break property and the emoji flags. The values are
-kept in a two stage table, as CPython and kitty do, so that a property is found with a few array reads and no search.
-Only the Python standard library is used.
+The files are downloaded from unicode.org and parsed. Every code point gets one packed property value: the width, the
+general category, the grapheme break property, the indic conjunct break property, the bidi class and the emoji and
+other flags. The values are kept in a two stage table, as CPython and kitty do, so that a property is found with a few
+array reads and no search. Only the Python standard library is used.
 
 Usage, from the project root:
 
@@ -18,8 +18,10 @@ The files that are read:
 
     extracted/DerivedEastAsianWidth.txt      wide and fullwidth characters, with the unassigned ones that default to wide
     extracted/DerivedGeneralCategory.txt     the general category
+    extracted/DerivedBidiClass.txt           the bidi class, with its missing value ranges
     auxiliary/GraphemeBreakProperty.txt      the grapheme cluster break property
-    DerivedCoreProperties.txt                the indic conjunct break property and the default ignorable characters
+    DerivedCoreProperties.txt                the indic conjunct break property, default ignorable and grapheme link
+    PropList.txt                             the Bidi_Control property
     emoji/emoji-data.txt                     Emoji, Emoji_Presentation, Emoji_Modifier, Emoji_Modifier_Base, Extended_Pictographic
     emoji/emoji-variation-sequences.txt      characters that U+FE0E and U+FE0F can change
 """
@@ -47,8 +49,10 @@ DEFAULT_UNICODE_VERSION = "18.0.0"
 FILES = {
     "east_asian_width": "extracted/DerivedEastAsianWidth.txt",
     "general_category": "extracted/DerivedGeneralCategory.txt",
+    "bidi_class": "extracted/DerivedBidiClass.txt",
     "grapheme_break": "auxiliary/GraphemeBreakProperty.txt",
     "derived_core": "DerivedCoreProperties.txt",
+    "prop_list": "PropList.txt",
     "emoji": "emoji/emoji-data.txt",
     "emoji_variation": "emoji/emoji-variation-sequences.txt",
 }
@@ -63,6 +67,8 @@ LINE_PATTERN = re.compile(r"^\s*([0-9A-Fa-f]{4,6})(?:\.\.([0-9A-Fa-f]{4,6}))?\s*
 INCB_PATTERN = re.compile(r"^\s*([0-9A-Fa-f]{4,6})(?:\.\.([0-9A-Fa-f]{4,6}))?\s*;\s*InCB\s*;\s*([A-Za-z_]+)")
 # A line of emoji-variation-sequences.txt, for example "0023 FE0F  ; emoji style;  # (1.1) NUMBER SIGN".
 VARIATION_PATTERN = re.compile(r"^\s*([0-9A-Fa-f]{4,6})\s+(FE0E|FE0F)\s*;\s*(text|emoji) style")
+# A missing value line of DerivedBidiClass.txt, for example "# @missing: 0590..05FF; Right_To_Left".
+MISSING_PATTERN = re.compile(r"^#\s*@missing:\s*([0-9A-Fa-f]{4,6})(?:\.\.([0-9A-Fa-f]{4,6}))?\s*;\s*([A-Za-z_]+)")
 # The version is in the header, either as "# Version: 18.0.0" or in the file name "# EastAsianWidth-18.0.0.txt".
 VERSION_PATTERNS = (
     re.compile(r"^#\s*Version:\s*(\d+(?:\.\d+){1,2})\s*$"),
@@ -72,10 +78,23 @@ VERSION_PATTERNS = (
 HEADER_LINES = 30
 
 # The values of the properties, the order is the number that is stored. The default of a code point that no line of
-# the file names is Cn for the category and Other for the grapheme break.
+# the file names is Cn for the category, Other for the grapheme break and L for the bidi class.
 CATEGORIES = ("Lu", "Ll", "Lt", "Lm", "Lo", "Mn", "Mc", "Me", "Nd", "Nl", "No", "Pc", "Pd", "Ps", "Pe", "Pi", "Pf", "Po",
               "Sm", "Sc", "Sk", "So", "Zs", "Zl", "Zp", "Cc", "Cf", "Cs", "Co", "Cn")
 DEFAULT_CATEGORY = "Cn"
+BIDI_CLASSES = ("L", "R", "AL", "EN", "ES", "ET", "AN", "CS", "NSM", "BN", "B", "S", "WS", "ON", "LRE", "LRO",
+                "RLE", "RLO", "PDF", "LRI", "RLI", "FSI", "PDI")
+DEFAULT_BIDI_CLASS = "L"
+BIDI_CLASS_ALIASES = {
+    "Left_To_Right": "L", "Right_To_Left": "R", "Arabic_Letter": "AL", "European_Number": "EN",
+    "European_Separator": "ES", "European_Terminator": "ET", "Arabic_Number": "AN", "Common_Separator": "CS",
+    "Nonspacing_Mark": "NSM", "Boundary_Neutral": "BN", "Paragraph_Separator": "B", "Segment_Separator": "S",
+    "White_Space": "WS", "Other_Neutral": "ON", "Left_To_Right_Embedding": "LRE", "Left_To_Right_Override": "LRO",
+    "Right_To_Left_Embedding": "RLE", "Right_To_Left_Override": "RLO", "Pop_Directional_Format": "PDF",
+    "Left_To_Right_Isolate": "LRI", "Right_To_Left_Isolate": "RLI", "First_Strong_Isolate": "FSI",
+    "Pop_Directional_Isolate": "PDI",
+}
+BIDI_CLASS_ALIASES.update({name: name for name in BIDI_CLASSES})
 GRAPHEME_BREAKS = ("Other", "Prepend", "CR", "LF", "Control", "Extend", "Regional_Indicator", "SpacingMark",
                    "L", "V", "T", "LV", "LVT", "ZWJ")
 INDIC_CONJUNCT_BREAKS = ("None", "Linker", "Consonant", "Extend")
@@ -88,9 +107,10 @@ FIELDS = (
     ("CATEGORY", 5),
     ("GRAPHEME_BREAK", 4),
     ("INDIC_CONJUNCT_BREAK", 2),
+    ("BIDI_CLASS", 5),
 )
 FLAGS = ("EXTENDED_PICTOGRAPHIC", "EMOJI", "EMOJI_PRESENTATION", "EMOJI_MODIFIER", "EMOJI_MODIFIER_BASE",
-         "VARIATION_BASE", "GRAPHEME_LINK")
+         "VARIATION_BASE", "GRAPHEME_LINK", "BIDI_CONTROL")
 
 
 def field_layout():
@@ -191,6 +211,24 @@ def parse_ranges(text, pattern, wanted, name):
     return result
 
 
+def parse_missing_ranges(text, aliases, name):
+    """Collects the @missing default ranges of a derived property file as (first, last, value) tuples."""
+    result = []
+    for line in text.splitlines():
+        match = MISSING_PATTERN.match(line)
+        if not match:
+            continue
+        value = aliases.get(match.group(3))
+        if value is None:
+            sys.exit("unknown property value in %s: %s" % (name, line))
+        first = int(match.group(1), 16)
+        last = int(match.group(2) or match.group(1), 16)
+        if first > last or last > MAX_CODE_POINT:
+            sys.exit("bad range in %s: %s" % (name, line))
+        result.append((first, last, value))
+    return result
+
+
 def parse_variation_bases(text):
     """The characters that have an emoji style and a text style sequence."""
     emoji_style, text_style = set(), set()
@@ -209,8 +247,18 @@ def assign(ranges_by_value, default):
     table = [default] * CODE_POINT_COUNT
     for value, ranges in ranges_by_value.items():
         for first, last in ranges:
-            for code_point in range(first, last + 1):
-                table[code_point] = value
+            table[first:last + 1] = [value] * (last - first + 1)
+    return table
+
+
+def build_bidi_classes(text):
+    """The bidi class of every code point, with the @missing defaults of the derived file."""
+    table = [DEFAULT_BIDI_CLASS] * CODE_POINT_COUNT
+    for first, last, value in parse_missing_ranges(text, BIDI_CLASS_ALIASES, FILES["bidi_class"]):
+        table[first:last + 1] = [value] * (last - first + 1)
+    for value, ranges in parse_ranges(text, LINE_PATTERN, BIDI_CLASSES, FILES["bidi_class"]).items():
+        for first, last in ranges:
+            table[first:last + 1] = [value] * (last - first + 1)
     return table
 
 
@@ -230,11 +278,12 @@ def width_of(code_point, category, east_asian_width, grapheme_break, default_ign
     return 2 if east_asian_width in ("W", "F") else 1
 
 
-def pack(width, category, grapheme_break, indic_conjunct_break, flags):
+def pack(width, category, grapheme_break, indic_conjunct_break, bidi_class, flags):
     value = 0
     for name, number in (("WIDTH", width), ("CATEGORY", CATEGORIES.index(category)),
                          ("GRAPHEME_BREAK", GRAPHEME_BREAKS.index(grapheme_break)),
-                         ("INDIC_CONJUNCT_BREAK", INDIC_CONJUNCT_BREAKS.index(indic_conjunct_break))):
+                         ("INDIC_CONJUNCT_BREAK", INDIC_CONJUNCT_BREAKS.index(indic_conjunct_break)),
+                         ("BIDI_CLASS", BIDI_CLASSES.index(bidi_class))):
         shift, bits = LAYOUT[name]
         if number >= 1 << bits:
             sys.exit("the value %d does not fit the field %s" % (number, name))
@@ -255,10 +304,13 @@ def build_properties(texts):
                     GRAPHEME_BREAKS[0])
     conjuncts = assign(parse_ranges(texts["derived_core"], INCB_PATTERN, INDIC_CONJUNCT_BREAKS[1:],
                                     FILES["derived_core"]), INDIC_CONJUNCT_BREAKS[0])
+    bidi_classes = build_bidi_classes(texts["bidi_class"])
     ignorable = assign(parse_ranges(texts["derived_core"], LINE_PATTERN, ("Default_Ignorable_Code_Point",),
                                     FILES["derived_core"]), None)
     grapheme_links = assign(parse_ranges(texts["derived_core"], LINE_PATTERN, ("Grapheme_Link",),
                                          FILES["derived_core"]), None)
+    bidi_controls = assign(parse_ranges(texts["prop_list"], LINE_PATTERN, ("Bidi_Control",),
+                                        FILES["prop_list"]), None)
     emoji = parse_ranges(texts["emoji"], LINE_PATTERN,
                          ("Extended_Pictographic", "Emoji", "Emoji_Presentation", "Emoji_Modifier",
                           "Emoji_Modifier_Base"), FILES["emoji"])
@@ -276,10 +328,14 @@ def build_properties(texts):
     for code_point, value in enumerate(grapheme_links):
         if value is not None:
             flags[code_point].add("GRAPHEME_LINK")
+    for code_point, value in enumerate(bidi_controls):
+        if value is not None:
+            flags[code_point].add("BIDI_CONTROL")
 
     return [pack(width_of(code_point, categories[code_point], wide[code_point], breaks[code_point],
                           ignorable[code_point] is not None, grapheme_links[code_point] is not None),
-                 categories[code_point], breaks[code_point], conjuncts[code_point], flags[code_point])
+                 categories[code_point], breaks[code_point], conjuncts[code_point], bidi_classes[code_point],
+                 flags[code_point])
             for code_point in range(CODE_POINT_COUNT)]
 
 
@@ -350,6 +406,9 @@ def check_tables(tables, properties):
     def conjunct(code_point):
         return INDIC_CONJUNCT_BREAKS[field(properties[code_point], "INDIC_CONJUNCT_BREAK")]
 
+    def bidi_class(code_point):
+        return BIDI_CLASSES[field(properties[code_point], "BIDI_CLASS")]
+
     def width(code_point):
         return field(properties[code_point], "WIDTH")
 
@@ -357,7 +416,7 @@ def check_tables(tables, properties):
         return bool(properties[code_point] >> LAYOUT[name][0] & 1)
 
     facts = [
-        (width(0x0041), 1), (category(0x0041), "Lu"), (grapheme_break(0x0041), "Other"),
+        (width(0x0041), 1), (category(0x0041), "Lu"), (grapheme_break(0x0041), "Other"), (bidi_class(0x0041), "L"),
         (width(0x0301), 0), (category(0x0301), "Mn"), (grapheme_break(0x0301), "Extend"),
         (width(0x4E00), 2), (width(0xFF21), 2), (width(0x00AD), 1), (width(0x0600), 1), (width(0x200B), 0), (width(0x000A), 0),
         (grapheme_break(0x000D), "CR"), (grapheme_break(0x000A), "LF"), (grapheme_break(0x200D), "ZWJ"),
@@ -372,6 +431,10 @@ def check_tables(tables, properties):
         (flag(0x1F600, "EMOJI_MODIFIER_BASE"), False), (width(0x1160), 0), (width(0x115F), 2), (width(0xE0001), 0), (flag(0x0041, "EXTENDED_PICTOGRAPHIC"), False),
         (flag(0xA9C0, "GRAPHEME_LINK"), True), (width(0xA9C0), 0), (width(0x1134D), 0), (flag(0x1134D, "GRAPHEME_LINK"), True),
         (flag(0x09BE, "GRAPHEME_LINK"), False), (width(0x09BE), 1), (width(0x094D), 0),
+        (bidi_class(0x05D0), "R"), (bidi_class(0x0627), "AL"), (bidi_class(0x0660), "AN"),
+        (bidi_class(0x10800), "R"), (bidi_class(0x0590), "R"), (bidi_class(0x1F600), "ON"),
+        (bidi_class(0x1EF00), "R"),
+        (flag(0x061C, "BIDI_CONTROL"), True), (flag(0x200E, "BIDI_CONTROL"), True), (flag(0x0041, "BIDI_CONTROL"), False),
     ]
     for number, (got, expected) in enumerate(facts, 1):
         if got != expected:
@@ -421,8 +484,8 @@ def java_layout():
 
 JAVA_TEMPLATE = """\
 // This file is generated by tools/unicode/generate_unicode.py, do not edit it.
-// Unicode data: version %(version)s of EastAsianWidth, DerivedGeneralCategory, GraphemeBreakProperty,
-// DerivedCoreProperties, emoji-data and emoji-variation-sequences.
+// Unicode data: version %(version)s of DerivedEastAsianWidth, DerivedGeneralCategory, DerivedBidiClass,
+// GraphemeBreakProperty, DerivedCoreProperties, PropList, emoji-data and emoji-variation-sequences.
 package com.termux.terminal;
 
 /**
@@ -442,6 +505,9 @@ final class UnicodeTables {
 
     /** The general categories. */
 %(categories)s
+
+    /** The values of the bidi class property. */
+%(bidi_classes)s
 
     /** The values of the grapheme cluster break property. */
 %(breaks)s
@@ -505,6 +571,10 @@ final class UnicodeTables {
         return (properties >> INDIC_CONJUNCT_BREAK_SHIFT) & INDIC_CONJUNCT_BREAK_MASK;
     }
 
+    static int bidiClass(int properties) {
+        return (properties >> BIDI_CLASS_SHIFT) & BIDI_CLASS_MASK;
+    }
+
     static boolean isExtendedPictographic(int properties) {
         return (properties >> EXTENDED_PICTOGRAPHIC_SHIFT & 1) != 0;
     }
@@ -537,6 +607,18 @@ final class UnicodeTables {
         return (properties >> GRAPHEME_LINK_SHIFT & 1) != 0;
     }
 
+    /** A BiDi control character, such as an isolate or an embedding. */
+    static boolean isBidiControl(int properties) {
+        return (properties >> BIDI_CONTROL_SHIFT & 1) != 0;
+    }
+
+    /** Tells if a character is right-to-left or a BiDi control, so that a row needs BiDi layout. */
+    static boolean isRtlOrBidi(int properties) {
+        if (isBidiControl(properties)) return true;
+        final int bidiClass = bidiClass(properties);
+        return bidiClass == BIDI_CLASS_R || bidiClass == BIDI_CLASS_AL || bidiClass == BIDI_CLASS_AN;
+    }
+
 }
 """
 
@@ -550,6 +632,7 @@ def render_java(tables, version):
         "version": version,
         "layout": java_layout(),
         "categories": java_constants(CATEGORIES, "CATEGORY"),
+        "bidi_classes": java_constants(BIDI_CLASSES, "BIDI_CLASS"),
         "breaks": java_constants(GRAPHEME_BREAKS, "GRAPHEME_BREAK"),
         "conjuncts": java_constants(INDIC_CONJUNCT_BREAKS, "INDIC_CONJUNCT_BREAK"),
         "shift": tables["shift"],
@@ -558,7 +641,7 @@ def render_java(tables, version):
         "palette": "\n".join(palette_lines),
         "first_length": len(tables["first"]),
         "second_length": len(tables["second"]),
-        "unassigned": pack(1, DEFAULT_CATEGORY, GRAPHEME_BREAKS[0], INDIC_CONJUNCT_BREAKS[0], ()),
+        "unassigned": pack(1, DEFAULT_CATEGORY, GRAPHEME_BREAKS[0], INDIC_CONJUNCT_BREAKS[0], DEFAULT_BIDI_CLASS, ()),
     }
     return JAVA_TEMPLATE % values
 
