@@ -107,6 +107,15 @@ public class WcWidthTest extends TestCase {
 		char[] chars = "\u0600\u4E2D".toCharArray();
 		assertEquals(2, WcWidth.width(chars, 0, chars.length, true));
 		assertEquals(0, WcWidth.width(chars, 1, chars.length, true));
+
+		// Chained prepends and a variation selector also keep the width of the base they join.
+		chars = "\u0600\u0600\u4E2D".toCharArray();
+		assertEquals(2, WcWidth.width(chars, 0, chars.length, true));
+		assertEquals(0, WcWidth.width(chars, 1, chars.length, true));
+		assertEquals(0, WcWidth.width(chars, 2, chars.length, true));
+		chars = "\u0600\u2764\uFE0F".toCharArray();
+		assertEquals(2, WcWidth.width(chars, 0, chars.length, true));
+		assertEquals(0, WcWidth.width(chars, 1, chars.length, true));
 	}
 
 }

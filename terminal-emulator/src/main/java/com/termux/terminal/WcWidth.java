@@ -76,16 +76,29 @@ public final class WcWidth {
         // A prepended character takes the width of the base character that it joins when that base is wider, so a
         // Prepend plus a wide ideograph is one 2-column cell and not a 1-column cell holding a wide character.
         if (graphemeClusters && UnicodeTables.graphemeBreak(properties) == UnicodeTables.GRAPHEME_BREAK_PREPEND && next < limit) {
-            final int followingCodePoint = codePointAt(chars, next, limit);
-            if (!(followingCodePoint >= 0x20 && followingCodePoint < 0x7F)
-                && !GraphemeBreak.isBoundary(chars, 0, next, followingCodePoint)) {
-                final int followingWidth = UnicodeTables.width(UnicodeTables.properties(followingCodePoint));
-                if (followingWidth > width) width = followingWidth;
-            }
+            width = prependClusterWidth(chars, index, next, limit, width);
         }
         if (next < limit && UnicodeTables.hasVariationSequence(properties)) {
             if (width == 1 && chars[next] == VARIATION_SELECTOR_EMOJI) return 2;
             if (width == 2 && chars[next] == VARIATION_SELECTOR_TEXT) return 1;
+        }
+        return width;
+    }
+
+    /** The width of a grapheme cluster that starts with a Prepend character. */
+    private static int prependClusterWidth(char[] chars, int start, int next, int limit, int width) {
+        for (int i = next; i < limit; ) {
+            final int followingCodePoint = codePointAt(chars, i, limit);
+            if (GraphemeBreak.isBoundary(chars, 0, i, followingCodePoint)) break;
+            final int followingProperties = UnicodeTables.properties(followingCodePoint);
+            int followingWidth = UnicodeTables.width(followingProperties);
+            final int afterFollowing = i + Character.charCount(followingCodePoint);
+            if (afterFollowing < limit && UnicodeTables.hasVariationSequence(followingProperties)) {
+                if (followingWidth == 1 && chars[afterFollowing] == VARIATION_SELECTOR_EMOJI) followingWidth = 2;
+                else if (followingWidth == 2 && chars[afterFollowing] == VARIATION_SELECTOR_TEXT) followingWidth = 1;
+            }
+            if (followingWidth > width) width = followingWidth;
+            i = afterFollowing;
         }
         return width;
     }
