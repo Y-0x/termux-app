@@ -293,9 +293,22 @@ public class TerminalBitmap {
                 }
                 newBitmap = scaledBitmap;
             } else {
-                // Create bitmap from image.
+                // Create bitmap from image, limiting memory for very large images.
                 try {
-                    newBitmap = BitmapFactory.decodeByteArray(image, 0, image.length);
+                    BitmapFactory.Options options = new BitmapFactory.Options();
+                    options.inJustDecodeBounds = true;
+                    BitmapFactory.decodeByteArray(image, 0, image.length, options);
+                    if (options.outWidth <= 0 || options.outHeight <= 0) {
+                        Logger.logError(terminalBuffer.getClient(), LOG_TAG,
+                            "Create terminal bitmap " + bitmapNum + " from image byte array failed:" +
+                                " Invalid image dimensions " + options.outWidth + "x" + options.outHeight);
+                        return null;
+                    }
+                    BitmapFactory.Options scaleOptions = new BitmapFactory.Options();
+                    scaleOptions.inSampleSize = calculateInSampleSize(options.outWidth, options.outHeight,
+                        options.outWidth, options.outHeight);
+                    scaleOptions.inScaled = false;
+                    newBitmap = BitmapFactory.decodeByteArray(image, 0, image.length, scaleOptions);
                 } catch (Throwable t) {
                     if (t instanceof OutOfMemoryError) System.gc();
                     Logger.logError(terminalBuffer.getClient(), LOG_TAG,
