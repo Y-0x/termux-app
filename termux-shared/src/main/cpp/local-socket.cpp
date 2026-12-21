@@ -515,7 +515,9 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_createServerSocketNat
     }
 
     // Return success and server socket fd in JniResult.intData field
-    return getJniResult(env, logTitle, fd);
+    jobject result = getJniResult(env, logTitle, fd);
+    if (!result) close(fd);
+    return result;
 }
 
 extern "C"
@@ -549,7 +551,9 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_acceptNative(JNIEnv *
     }
 
     // Return success and client socket fd in JniResult.intData field
-    return getJniResult(env, logTitle, clientFd);
+    jobject result = getJniResult(env, logTitle, clientFd);
+    if (!result) close(clientFd);
+    return result;
 }
 
 extern "C"
