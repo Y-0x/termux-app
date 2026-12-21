@@ -2465,9 +2465,9 @@ public final class TerminalEmulator {
                 doLinefeed();
                 break;
             case 'E': // Next line (http://www.vt100.net/docs/vt510-rm/NEL).
-                // The old column decides about scrolling, so move down first.
+                // Move down first, then to the first column of the page, or of the margins in origin mode.
                 doLinefeed();
-                carriageReturn();
+                setCursorCol(isDecsetInternalBitSet(DECSET_BIT_ORIGIN_MODE) ? mLeftMargin : 0);
                 break;
             case 'F': // Cursor to lower-left corner of screen
                 setCursorRowCol(0, mBottomMargin - 1);
