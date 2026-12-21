@@ -3,6 +3,7 @@
 #include <fcntl.h>
 #include <jni.h>
 #include <signal.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -15,6 +16,66 @@
 #ifdef __APPLE__
 # define LACKS_PTSNAME_R
 #endif
+
+static char* jstring_to_utf8(JNIEnv* env, jstring java_string)
+{
+    if (!java_string) return NULL;
+
+    jsize length = (*env)->GetStringLength(env, java_string);
+    if (length < 0 || (size_t) length > (SIZE_MAX - 1) / 3) return NULL;
+
+    const jchar* chars = (*env)->GetStringChars(env, java_string, NULL);
+    if (!chars) return NULL;
+
+    size_t capacity = (size_t) length * 3 + 1;
+    char* result = (char*) malloc(capacity);
+    if (!result) {
+        (*env)->ReleaseStringChars(env, java_string, chars);
+        return NULL;
+    }
+
+    size_t out = 0;
+    for (jsize i = 0; i < length; ++i) {
+        uint32_t code_point;
+        jchar c = chars[i];
+
+        if (c == 0) {
+            free(result);
+            (*env)->ReleaseStringChars(env, java_string, chars);
+            return NULL;
+        } else if (c >= 0xD800 && c <= 0xDBFF) {
+            if (i + 1 < length && chars[i + 1] >= 0xDC00 && chars[i + 1] <= 0xDFFF) {
+                code_point = 0x10000 + (((uint32_t) (c - 0xD800) << 10) | (uint32_t) (chars[++i] - 0xDC00));
+            } else {
+                code_point = 0xFFFD;
+            }
+        } else if (c >= 0xDC00 && c <= 0xDFFF) {
+            code_point = 0xFFFD;
+        } else {
+            code_point = c;
+        }
+
+        if (code_point < 0x80) {
+            result[out++] = (char) code_point;
+        } else if (code_point < 0x800) {
+            result[out++] = (char) (0xC0 | (code_point >> 6));
+            result[out++] = (char) (0x80 | (code_point & 0x3F));
+        } else if (code_point < 0x10000) {
+            result[out++] = (char) (0xE0 | (code_point >> 12));
+            result[out++] = (char) (0x80 | ((code_point >> 6) & 0x3F));
+            result[out++] = (char) (0x80 | (code_point & 0x3F));
+        } else {
+            result[out++] = (char) (0xF0 | (code_point >> 18));
+            result[out++] = (char) (0x80 | ((code_point >> 12) & 0x3F));
+            result[out++] = (char) (0x80 | ((code_point >> 6) & 0x3F));
+            result[out++] = (char) (0x80 | (code_point & 0x3F));
+        }
+    }
+
+    result[out] = '\0';
+    (*env)->ReleaseStringChars(env, java_string, chars);
+    return result;
+}
 
 static int throw_runtime_exception(JNIEnv* env, char const* message)
 {
@@ -135,10 +196,10 @@ JNIEXPORT jint JNICALL Java_com_termux_terminal_JNI_createSubprocess(
         if (!argv) return throw_runtime_exception(env, "Couldn't allocate argv array");
         for (int i = 0; i < size; ++i) {
             jstring arg_java_string = (jstring) (*env)->GetObjectArrayElement(env, args, i);
-            char const* arg_utf8 = (*env)->GetStringUTFChars(env, arg_java_string, NULL);
-            if (!arg_utf8) return throw_runtime_exception(env, "GetStringUTFChars() failed for argv");
+            char* arg_utf8 = jstring_to_utf8(env, arg_java_string);
+            if (!arg_utf8) return throw_runtime_exception(env, "jstring_to_utf8() failed for argv");
             argv[i] = strdup(arg_utf8);
-            (*env)->ReleaseStringUTFChars(env, arg_java_string, arg_utf8);
+            free(arg_utf8);
         }
         argv[size] = NULL;
     }
@@ -150,20 +211,20 @@ JNIEXPORT jint JNICALL Java_com_termux_terminal_JNI_createSubprocess(
         if (!envp) return throw_runtime_exception(env, "malloc() for envp array failed");
         for (int i = 0; i < size; ++i) {
             jstring env_java_string = (jstring) (*env)->GetObjectArrayElement(env, envVars, i);
-            char const* env_utf8 = (*env)->GetStringUTFChars(env, env_java_string, 0);
-            if (!env_utf8) return throw_runtime_exception(env, "GetStringUTFChars() failed for env");
+            char* env_utf8 = jstring_to_utf8(env, env_java_string);
+            if (!env_utf8) return throw_runtime_exception(env, "jstring_to_utf8() failed for env");
             envp[i] = strdup(env_utf8);
-            (*env)->ReleaseStringUTFChars(env, env_java_string, env_utf8);
+            free(env_utf8);
         }
         envp[size] = NULL;
     }
 
     int procId = 0;
-    char const* cmd_cwd = (*env)->GetStringUTFChars(env, cwd, NULL);
-    char const* cmd_utf8 = (*env)->GetStringUTFChars(env, cmd, NULL);
+    char* cmd_cwd = jstring_to_utf8(env, cwd);
+    char* cmd_utf8 = jstring_to_utf8(env, cmd);
     int ptm = create_subprocess(env, cmd_utf8, cmd_cwd, argv, envp, &procId, rows, columns, cell_width, cell_height);
-    (*env)->ReleaseStringUTFChars(env, cwd, cmd_cwd);
-    (*env)->ReleaseStringUTFChars(env, cmd, cmd_utf8);
+    free(cmd_cwd);
+    free(cmd_utf8);
 
     if (argv) {
         for (char** tmp = argv; *tmp; ++tmp) free(*tmp);
