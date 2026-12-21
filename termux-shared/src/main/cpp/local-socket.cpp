@@ -237,8 +237,10 @@ bool checkJniException(JNIEnv *env) {
         if (throwable != NULL) {
             env->ExceptionClear();
             env->Throw(throwable);
+            env->DeleteLocalRef(throwable);
             return true;
         }
+        return true;
     }
 
     return false;
