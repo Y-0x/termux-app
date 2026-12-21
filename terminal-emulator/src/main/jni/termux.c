@@ -1,4 +1,3 @@
-#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <jni.h>
@@ -8,9 +7,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <termios.h>
 #include <unistd.h>
+
+extern char** environ;
+static char* empty_environment[] = { NULL };
 
 #define TERMUX_UNUSED(x) x __attribute__((__unused__))
 #ifdef __APPLE__
@@ -75,6 +78,45 @@ static char* jstring_to_utf8(JNIEnv* env, jstring java_string)
     result[out] = '\0';
     (*env)->ReleaseStringChars(env, java_string, chars);
     return result;
+}
+
+static size_t append_child_error(char* buffer, size_t pos, size_t capacity, const char* text)
+{
+    if (!text) return pos;
+    while (*text && pos + 1 < capacity) buffer[pos++] = *text++;
+    return pos;
+}
+
+static void write_child_error(const char* action, const char* value)
+{
+    char buffer[512];
+    size_t pos = 0;
+    pos = append_child_error(buffer, pos, sizeof(buffer), "termux: ");
+    pos = append_child_error(buffer, pos, sizeof(buffer), action);
+    pos = append_child_error(buffer, pos, sizeof(buffer), "(\"");
+    pos = append_child_error(buffer, pos, sizeof(buffer), value);
+    pos = append_child_error(buffer, pos, sizeof(buffer), "\")\n");
+
+    size_t written = 0;
+    while (written < pos) {
+        ssize_t result = write(STDERR_FILENO, buffer + written, pos - written);
+        if (result < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (result == 0) break;
+        written += (size_t) result;
+    }
+}
+
+static void close_extra_fds(void)
+{
+#ifdef __NR_close_range
+    if (syscall(__NR_close_range, 3U, ~0U, 0) == 0) return;
+#endif
+    long max_fd = sysconf(_SC_OPEN_MAX);
+    if (max_fd < 3) max_fd = 3;
+    for (int fd = 3; fd < max_fd; ++fd) close(fd);
 }
 
 static int throw_runtime_exception(JNIEnv* env, char const* message)
@@ -193,37 +235,17 @@ static int create_subprocess(JNIEnv* env,
             if (flags >= 0) fcntl(pts, F_SETFD, flags & ~FD_CLOEXEC);
         }
 
-        DIR* self_dir = opendir("/proc/self/fd");
-        if (self_dir != NULL) {
-            int self_dir_fd = dirfd(self_dir);
-            struct dirent* entry;
-            while ((entry = readdir(self_dir)) != NULL) {
-                int fd = atoi(entry->d_name);
-                if (fd > 2 && fd != self_dir_fd) close(fd);
-            }
-            closedir(self_dir);
-        } else {
-            long max_fd = sysconf(_SC_OPEN_MAX);
-            if (max_fd < 3) max_fd = 3;
-            for (int fd = 3; fd < max_fd; ++fd) close(fd);
-        }
+        close_extra_fds();
 
-        clearenv();
-        if (envp) for (; *envp; ++envp) putenv(*envp);
+        environ = envp ? envp : empty_environment;
 
         if (chdir(cwd) != 0) {
-            char* error_message;
-            // No need to free asprintf()-allocated memory since doing execvp() or exit() below.
-            if (asprintf(&error_message, "chdir(\"%s\")", cwd) == -1) error_message = "chdir()";
-            perror(error_message);
-            fflush(stderr);
+            write_child_error("chdir", cwd);
         }
         char* default_argv[] = { (char*) cmd, NULL };
         execvp(cmd, argv ? argv : default_argv);
         // Show terminal output about failing exec() call:
-        char* error_message;
-        if (asprintf(&error_message, "exec(\"%s\")", cmd) == -1) error_message = "exec()";
-        perror(error_message);
+        write_child_error("exec", cmd);
         _exit(1);
     }
 }
