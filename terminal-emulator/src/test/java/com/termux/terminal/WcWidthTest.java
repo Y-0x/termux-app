@@ -118,6 +118,16 @@ public class WcWidthTest extends TestCase {
 		assertEquals(0, WcWidth.width(chars, 1, chars.length, true));
 	}
 
+	public void testGraphemeLinksAreZeroWidth() {
+		// These two viramas have category Mc but are Grapheme_Link, so they must not take a column of their own.
+		assertEquals(0, WcWidth.width(0xA9C0)); // Javanese pangkon.
+		assertEquals(0, WcWidth.width(0x1134D)); // Grantha virama.
+		assertEquals(0, WcWidth.width(0x094D)); // Devanagari virama.
+		// A spacing mark that is not a grapheme link still advances when it is not joined to a base.
+		assertEquals(1, WcWidth.width(0x09BE)); // Bengali vowel sign AA.
+		assertEquals(1, WcWidth.width(0x093E)); // Devanagari vowel sign AA.
+	}
+
 	public void testUnpairedSurrogateIsReplacement() {
 		// The high surrogate must not combine with the following ideograph into a bogus CJK code point.
 		char[] chars = {'\uD800', 0x4E2D};

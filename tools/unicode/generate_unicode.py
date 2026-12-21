@@ -89,7 +89,8 @@ FIELDS = (
     ("GRAPHEME_BREAK", 4),
     ("INDIC_CONJUNCT_BREAK", 2),
 )
-FLAGS = ("EXTENDED_PICTOGRAPHIC", "EMOJI", "EMOJI_PRESENTATION", "EMOJI_MODIFIER", "EMOJI_MODIFIER_BASE", "VARIATION_BASE")
+FLAGS = ("EXTENDED_PICTOGRAPHIC", "EMOJI", "EMOJI_PRESENTATION", "EMOJI_MODIFIER", "EMOJI_MODIFIER_BASE",
+         "VARIATION_BASE", "GRAPHEME_LINK")
 
 
 def field_layout():
@@ -213,13 +214,15 @@ def assign(ranges_by_value, default):
     return table
 
 
-def width_of(code_point, category, east_asian_width, grapheme_break, default_ignorable):
+def width_of(code_point, category, east_asian_width, grapheme_break, default_ignorable, grapheme_link):
     """The number of columns of a character on its own, 0, 1 or 2."""
     # Marks, format characters, separators, controls and the default ignorable characters do not move the cursor, as in
     # glibc and in wcwidth. The soft hyphen has a width, and so has the Hangul choseong filler, which wcwidth takes as
     # wide. A prepended format character, such as the Arabic number sign, is drawn in front of the characters that follow.
-    if code_point not in (SOFT_HYPHEN, HANGUL_CHOSEONG_FILLER) and grapheme_break != "Prepend" \
-            and (category in ("Mn", "Me", "Cf", "Zl", "Zp", "Cc") or default_ignorable):
+    # A grapheme link is a virama or conjoining character, which is zero width even when its category is Mc, as in
+    # wcwidth. Without this check U+A9C0 Javanese pangkon and U+1134D Grantha virama took a column of their own.
+    if grapheme_link or (code_point not in (SOFT_HYPHEN, HANGUL_CHOSEONG_FILLER) and grapheme_break != "Prepend" \
+            and (category in ("Mn", "Me", "Cf", "Zl", "Zp", "Cc") or default_ignorable)):
         return 0
     # The two regional indicators of a flag are one cell of 2 columns, the first one takes it.
     if grapheme_break == "Regional_Indicator":
@@ -254,6 +257,8 @@ def build_properties(texts):
                                     FILES["derived_core"]), INDIC_CONJUNCT_BREAKS[0])
     ignorable = assign(parse_ranges(texts["derived_core"], LINE_PATTERN, ("Default_Ignorable_Code_Point",),
                                     FILES["derived_core"]), None)
+    grapheme_links = assign(parse_ranges(texts["derived_core"], LINE_PATTERN, ("Grapheme_Link",),
+                                         FILES["derived_core"]), None)
     emoji = parse_ranges(texts["emoji"], LINE_PATTERN,
                          ("Extended_Pictographic", "Emoji", "Emoji_Presentation", "Emoji_Modifier",
                           "Emoji_Modifier_Base"), FILES["emoji"])
@@ -268,9 +273,12 @@ def build_properties(texts):
                 flags[code_point].add(flag)
     for code_point in variation_bases:
         flags[code_point].add("VARIATION_BASE")
+    for code_point, value in enumerate(grapheme_links):
+        if value is not None:
+            flags[code_point].add("GRAPHEME_LINK")
 
     return [pack(width_of(code_point, categories[code_point], wide[code_point], breaks[code_point],
-                          ignorable[code_point] is not None),
+                          ignorable[code_point] is not None, grapheme_links[code_point] is not None),
                  categories[code_point], breaks[code_point], conjuncts[code_point], flags[code_point])
             for code_point in range(CODE_POINT_COUNT)]
 
@@ -362,6 +370,8 @@ def check_tables(tables, properties):
         (flag(0x263A, "VARIATION_BASE"), True), (flag(0x1F600, "VARIATION_BASE"), False),
         (flag(0x1F3FB, "EMOJI_MODIFIER"), True), (flag(0x1F44D, "EMOJI_MODIFIER_BASE"), True),
         (flag(0x1F600, "EMOJI_MODIFIER_BASE"), False), (width(0x1160), 0), (width(0x115F), 2), (width(0xE0001), 0), (flag(0x0041, "EXTENDED_PICTOGRAPHIC"), False),
+        (flag(0xA9C0, "GRAPHEME_LINK"), True), (width(0xA9C0), 0), (width(0x1134D), 0), (flag(0x1134D, "GRAPHEME_LINK"), True),
+        (flag(0x09BE, "GRAPHEME_LINK"), False), (width(0x09BE), 1), (width(0x094D), 0),
     ]
     for number, (got, expected) in enumerate(facts, 1):
         if got != expected:
@@ -520,6 +530,11 @@ final class UnicodeTables {
     /** Characters with an emoji and a text style variation sequence, U+FE0F and U+FE0E change their look. */
     static boolean hasVariationSequence(int properties) {
         return (properties >> VARIATION_BASE_SHIFT & 1) != 0;
+    }
+
+    /** A virama or other Grapheme_Link character that joins the characters around it. */
+    static boolean isGraphemeLink(int properties) {
+        return (properties >> GRAPHEME_LINK_SHIFT & 1) != 0;
     }
 
 }
