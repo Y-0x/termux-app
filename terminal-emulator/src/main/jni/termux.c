@@ -180,14 +180,18 @@ static int create_subprocess(JNIEnv* env,
         sigprocmask(SIG_UNBLOCK, &signals_to_unblock, 0);
 
         close(ptm);
-        setsid();
+        if (setsid() < 0) _exit(1);
 
-        int pts = open(devname, O_RDWR);
+        int pts = open(devname, O_RDWR | O_CLOEXEC);
         if (pts < 0) _exit(1);
 
-        dup2(pts, 0);
-        dup2(pts, 1);
-        dup2(pts, 2);
+        if (dup2(pts, 0) < 0 || dup2(pts, 1) < 0 || dup2(pts, 2) < 0) _exit(1);
+        if (pts > 2) {
+            close(pts);
+        } else {
+            int flags = fcntl(pts, F_GETFD);
+            if (flags >= 0) fcntl(pts, F_SETFD, flags & ~FD_CLOEXEC);
+        }
 
         DIR* self_dir = opendir("/proc/self/fd");
         if (self_dir != NULL) {
@@ -198,6 +202,10 @@ static int create_subprocess(JNIEnv* env,
                 if (fd > 2 && fd != self_dir_fd) close(fd);
             }
             closedir(self_dir);
+        } else {
+            long max_fd = sysconf(_SC_OPEN_MAX);
+            if (max_fd < 3) max_fd = 3;
+            for (int fd = 3; fd < max_fd; ++fd) close(fd);
         }
 
         clearenv();
