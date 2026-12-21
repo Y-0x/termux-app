@@ -10,4 +10,12 @@ public class TerminalSixelTest extends TerminalTestCase {
         assertEquals(255, TerminalSixel.percentToByte(150));
     }
 
+    public void testHlsToRgbPrimaries() {
+        assertEquals(0xffff0000, TerminalSixel.hlsToRgb(0, 50, 100));
+        assertEquals(0xff00ff00, TerminalSixel.hlsToRgb(120, 50, 100));
+        assertEquals(0xff0000ff, TerminalSixel.hlsToRgb(240, 50, 100));
+        assertEquals(0xffffffff, TerminalSixel.hlsToRgb(0, 100, 0));
+        assertEquals(0xff000000, TerminalSixel.hlsToRgb(0, 0, 0));
+    }
+
 }

@@ -1866,12 +1866,10 @@ public final class TerminalEmulator {
                     }
 
                     if (isValidDcs && arg == 3) { // If complete spec is received and is valid.
-                        if (args[0] == 2) { // Only RGB is supported.
+                        if (args[0] == 2) {
                             mScreen.sixelSetRGBColor(color, args[1], args[2], args[3]);
-                        } else if (args[0] == 1) { // HLS is not supported.
-                            Logger.logError(mClient, LOG_TAG, "The sixel non-basic color command Pu value " + args[0] + " is not supported at index " + index + " of sixel input: " + dcs);
-                            mScreen.sixelIgnore();
-                            break;
+                        } else if (args[0] == 1) {
+                            mScreen.sixelSetHLSColor(color, args[1], args[2], args[3]);
                         }
                     } else {
                         if (isValidDcs)

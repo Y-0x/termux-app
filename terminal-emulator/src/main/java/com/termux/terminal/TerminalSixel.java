@@ -264,12 +264,47 @@ public class TerminalSixel {
         return (clamped * 255 + 50) / 100;
     }
 
+    /** Convert sixel HLS values (hue 0-360, lightness 0-100, saturation 0-100) to ARGB. */
+    static int hlsToRgb(int h, int l, int s) {
+        double hue = ((h % 360) + 360) % 360;
+        double lightness = Math.max(0, Math.min(100, l)) / 100.0;
+        double saturation = Math.max(0, Math.min(100, s)) / 100.0;
+        double chroma = (1.0 - Math.abs(2.0 * lightness - 1.0)) * saturation;
+        double x = chroma * (1.0 - Math.abs((hue / 60.0) % 2.0 - 1.0));
+        double m = lightness - chroma / 2.0;
+        double r = 0, g = 0, b = 0;
+        if (hue < 60) {
+            r = chroma; g = x;
+        } else if (hue < 120) {
+            r = x; g = chroma;
+        } else if (hue < 180) {
+            g = chroma; b = x;
+        } else if (hue < 240) {
+            g = x; b = chroma;
+        } else if (hue < 300) {
+            r = x; b = chroma;
+        } else {
+            r = chroma; b = x;
+        }
+        int red = Math.max(0, Math.min(255, (int) Math.round((r + m) * 255.0)));
+        int green = Math.max(0, Math.min(255, (int) Math.round((g + m) * 255.0)));
+        int blue = Math.max(0, Math.min(255, (int) Math.round((b + m) * 255.0)));
+        return 0xff000000 | (red << 16) | (green << 8) | blue;
+    }
+
     public void setRGBColor(int color, int r, int g, int b) {
         if (color >= 0 && color < mColorMap.length) {
             int red = percentToByte(r);
             int green = percentToByte(g);
             int blue = percentToByte(b);
             mColor = 0xff000000 + (red << 16) + (green << 8) + blue;
+            mColorMap[color] = mColor;
+        }
+    }
+
+    public void setHLSColor(int color, int h, int l, int s) {
+        if (color >= 0 && color < mColorMap.length) {
+            mColor = hlsToRgb(h, l, s);
             mColorMap[color] = mColor;
         }
     }

@@ -751,6 +751,11 @@ public final class TerminalBuffer {
             mTerminalSixel.setRGBColor(color, r, g, b);
     }
 
+    public synchronized void sixelSetHLSColor(int color, int h, int l, int s) {
+        if (mTerminalSixel != null)
+            mTerminalSixel.setHLSColor(color, h, l, s);
+    }
+
 
 
     private synchronized int getFreeTerminalBitmapNum() {
