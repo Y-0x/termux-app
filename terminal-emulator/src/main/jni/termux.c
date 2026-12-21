@@ -79,8 +79,13 @@ static char* jstring_to_utf8(JNIEnv* env, jstring java_string)
 
 static int throw_runtime_exception(JNIEnv* env, char const* message)
 {
+    if ((*env)->ExceptionCheck(env)) return -1;
+
     jclass exClass = (*env)->FindClass(env, "java/lang/RuntimeException");
+    if (!exClass) return -1;
+
     (*env)->ThrowNew(env, exClass, message);
+    (*env)->DeleteLocalRef(env, exClass);
     return -1;
 }
 
