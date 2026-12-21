@@ -595,6 +595,12 @@ Java_com_termux_shared_net_socket_local_LocalSocketManager_closeSocketNative(JNI
         return getJniResult(env, logTitle, -1, "closeSocketNative(): Invalid fd \"" + to_string(fd) + "\" passed");
     }
 
+    int socketType = 0;
+    socklen_t socketTypeLength = sizeof(socketType);
+    if (getsockopt(fd, SOL_SOCKET, SO_TYPE, &socketType, &socketTypeLength) == -1) {
+        return getJniResult(env, logTitle, -1, errno, "closeSocketNative(): fd \"" + to_string(fd) + "\" is not a socket");
+    }
+
     if (close(fd) == -1) {
         return getJniResult(env, logTitle, -1, errno, "closeSocketNative(): Failed to close socket fd " + to_string(fd));
     }
