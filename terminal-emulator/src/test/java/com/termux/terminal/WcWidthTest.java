@@ -118,4 +118,14 @@ public class WcWidthTest extends TestCase {
 		assertEquals(0, WcWidth.width(chars, 1, chars.length, true));
 	}
 
+	public void testUnpairedSurrogateIsReplacement() {
+		// The high surrogate must not combine with the following ideograph into a bogus CJK code point.
+		char[] chars = {'\uD800', 0x4E2D};
+		assertEquals(1, WcWidth.width(chars, 0, chars.length, true));
+		assertEquals(2, WcWidth.width(chars, 1, chars.length, true));
+		char[] low = {'a', '\uDC00'};
+		assertEquals(1, WcWidth.width(low, 0, low.length, true));
+		assertEquals(1, WcWidth.width(low, 1, low.length, true));
+	}
+
 }
