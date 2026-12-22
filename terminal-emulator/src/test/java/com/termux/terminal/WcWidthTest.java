@@ -141,6 +141,8 @@ public class WcWidthTest extends TestCase {
 		assertTerminalWidth(2, "\u0D15\u0D4D\u0D15\u0D3E"); // Malayalam.
 		assertTerminalWidth(2, "\u1780\u17D2\u1781\u17B6"); // Khmer.
 		assertTerminalWidth(2, "\u0E01\u0E48\u0E33"); // Thai base + tone mark + SARA AM.
+		assertTerminalWidth(2, "\u1A20\u1A6E\u1A60\u1A2F\u1A68"); // Khün conjunct after a spacing mark.
+		assertTerminalWidth(2, "\u0D7B\u0D4D\u0D31\u0D46"); // Malayalam chillu + virama + consonant + vowel sign.
 		assertTerminalWidth(2, "\uA98F\uA9C0\uA98F"); // Javanese base + pangkon + consonant.
 		assertTerminalWidth(1, "\uA98F\uA9C0"); // Javanese base + pangkon without a following consonant.
 		char[] conjunct = "\u0915\u094D\u0915\u093F".toCharArray();

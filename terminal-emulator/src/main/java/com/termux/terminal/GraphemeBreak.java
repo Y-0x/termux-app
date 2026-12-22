@@ -129,18 +129,18 @@ final class GraphemeBreak {
     }
 
     /**
-     * Tells if a consonant, then extending characters and linkers with at least one linker end at {@code end}, so that
-     * a consonant after them continues the conjunct.
+     * Tells if a linker, optionally followed by extending characters, ends at {@code end}, so that the consonant after
+     * it continues the conjunct. This follows wcwidth, which also joins when a spacing mark came before the linker.
      */
     private static boolean followsConjunctLinker(char[] chars, int from, int end) {
-        boolean linker = false;
         for (int i = end; i > from; ) {
             final int previous = Character.codePointBefore(chars, i);
             final int conjunctBreak = UnicodeTables.indicConjunctBreak(UnicodeTables.properties(previous));
-            if (conjunctBreak == UnicodeTables.INDIC_CONJUNCT_BREAK_CONSONANT) return linker;
-            if (conjunctBreak == UnicodeTables.INDIC_CONJUNCT_BREAK_LINKER) linker = true;
-            else if (conjunctBreak != UnicodeTables.INDIC_CONJUNCT_BREAK_EXTEND) return false;
-            i -= Character.charCount(previous);
+            if (conjunctBreak == UnicodeTables.INDIC_CONJUNCT_BREAK_EXTEND) {
+                i -= Character.charCount(previous);
+                continue;
+            }
+            return conjunctBreak == UnicodeTables.INDIC_CONJUNCT_BREAK_LINKER;
         }
         return false;
     }
