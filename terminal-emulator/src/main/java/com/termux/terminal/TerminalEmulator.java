@@ -413,15 +413,14 @@ public final class TerminalEmulator {
     private int mAttributeChangeExtent;
 
     /**
-     * DECSET 2027, grapheme clustering. When it is set the characters of an emoji sequence are one cell, see
-     * {@link WcWidth#width(char[], int, int)}. When it is reset every code point has its own width, which is what the
-     * wcwidth(3) of a shell or a line editor counts, so that the cursor of the shell stays where it should be.
-     * A program that clusters graphemes itself asks with DECRQM and then sets it.
+     * DECSET 2027, grapheme clustering. When it is set the characters of a grapheme cluster are one cell, see
+     * {@link WcWidth#width(char[], int, int)}. It is set by default so that emoji, flags and complex scripts line up
+     * without a program having to ask for it; an application that measures code points itself can reset it.
      */
     private static final int GRAPHEME_CLUSTERING_MODE = 2027;
 
-    /** The state of {@link #GRAPHEME_CLUSTERING_MODE}. */
-    private boolean mGraphemeClusters;
+    /** The state of {@link #GRAPHEME_CLUSTERING_MODE}, set unless an application resets the mode. */
+    private boolean mGraphemeClusters = true;
 
     /** The columns of DECCOLM when it is reset and when it is set. */
     private static final int COLUMNS_IN_NARROW_MODE = 80;
@@ -4334,7 +4333,7 @@ public final class TerminalEmulator {
         mLocalEcho = false;
         mProtectedMode = PROTECTED_MODE_OFF;
         mAttributeChangeExtent = 0;
-        setGraphemeClusters(false);
+        setGraphemeClusters(true);
         mSavedDecModes.clear();
         mEffect = 0;
         mRememberedDecModes = 0;

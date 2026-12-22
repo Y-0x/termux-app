@@ -26,6 +26,7 @@ public class ComplexScriptTest extends TerminalTestCase {
 
     public void testComplexScriptsKeepCodePointWidthsWithoutGraphemeClustering() {
         withTerminalSized(24, 3);
+        enterString("\033[?2027l");
 
         enterString("\u0915\u093E"); // 1 + 1.
         assertCursorAt(0, 2);
@@ -33,6 +34,13 @@ public class ComplexScriptTest extends TerminalTestCase {
         assertCursorAt(0, 5);
         enterString("\uA98F\uA9C0"); // 1 + 0 after the grapheme link fix.
         assertCursorAt(0, 6);
+    }
+
+    public void testGraphemeClusteringIsOnByDefault() {
+        withTerminalSized(24, 3);
+
+        enterString("\u0915\u094D\u0915\u093F"); // Devanagari conjunct + vowel sign I, without DECSET 2027.
+        assertCursorAt(0, 2);
     }
 
     public void testSpacingMarkInLastColumnDoesNotGrowPastMargin() {
