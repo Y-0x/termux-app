@@ -84,11 +84,10 @@ public final class WcWidth {
     /**
      * The width of the grapheme cluster that starts at {@code start}, after the first code point was measured.
      * A spacing combining mark after a base character or an Indic conjunct takes one more column, capped at 2, as in
-     * wcwidth. A Prepend character takes the widest width of the cluster it joins.
+     * wcwidth.
      */
     private static int clusterWidth(char[] chars, int start, int next, int limit, int firstProperties, int width) {
-        final boolean firstIsPrepend = UnicodeTables.graphemeBreak(firstProperties) == UnicodeTables.GRAPHEME_BREAK_PREPEND;
-        boolean sawBase = !firstIsPrepend && !isMark(firstProperties);
+        boolean sawBase = !isMark(firstProperties);
         boolean sawLink = false;
         for (int i = next; i < limit; ) {
             final int codePoint = codePointAt(chars, i, limit);
@@ -100,8 +99,6 @@ public final class WcWidth {
                 if (codePointWidth == 1 && chars[after] == VARIATION_SELECTOR_EMOJI) codePointWidth = 2;
                 else if (codePointWidth == 2 && chars[after] == VARIATION_SELECTOR_TEXT) codePointWidth = 1;
             }
-            if (firstIsPrepend && codePointWidth > width) width = codePointWidth;
-
             if (UnicodeTables.isGraphemeLink(properties)
                 || UnicodeTables.indicConjunctBreak(properties) == UnicodeTables.INDIC_CONJUNCT_BREAK_LINKER) {
                 sawLink = true;

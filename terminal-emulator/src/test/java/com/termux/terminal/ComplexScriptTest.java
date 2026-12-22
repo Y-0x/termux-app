@@ -39,11 +39,11 @@ public class ComplexScriptTest extends TerminalTestCase {
     public void testGraphemeClusteringIsOnByDefault() {
         withTerminalSized(24, 3);
 
-        enterString("\u0915\u094D\u0915\u093F"); // Devanagari conjunct + vowel sign I, without DECSET 2027.
-        assertCursorAt(0, 2);
         enterString("\u0D7B\u0D4D\u0D31\u0D46"); // Malayalam chillu + virama + consonant + vowel sign.
-        assertCursorAt(0, 4);
+        assertCursorAt(0, 2);
         enterString("\u1A20\u1A6E\u1A60\u1A2F\u1A68"); // Khün conjunct after a spacing mark.
+        assertCursorAt(0, 4);
+        enterString("\u0601\u06F1"); // Arabic number sign and digit are separate cells.
         assertCursorAt(0, 6);
     }
 

@@ -42,8 +42,7 @@ final class GraphemeBreak {
         // GB9 and GB9a.
         if (right == UnicodeTables.GRAPHEME_BREAK_EXTEND || right == UnicodeTables.GRAPHEME_BREAK_ZWJ
             || right == UnicodeTables.GRAPHEME_BREAK_SPACINGMARK) return false;
-        // GB9b.
-        if (left == UnicodeTables.GRAPHEME_BREAK_PREPEND) return false;
+        // A Prepend character advances a cell of its own, so that the width of the following base adds to it.
         // GB9c.
         if (UnicodeTables.indicConjunctBreak(properties) == UnicodeTables.INDIC_CONJUNCT_BREAK_CONSONANT
             && followsConjunctLinker(chars, from, end)) return false;

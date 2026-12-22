@@ -102,20 +102,23 @@ public class WcWidthTest extends TestCase {
 		assertTrue(WcWidth.isEmojiPresentation(chars, 0, chars.length));
 	}
 
-	public void testPrependWideCell() {
-		// A prepended character and a wide ideograph form one 2-column cell.
+	public void testPrependStartsItsOwnCell() {
+		// A prepended character advances its own cell, as in wcwidth, and the base follows in its cell.
 		char[] chars = "\u0600\u4E2D".toCharArray();
-		assertEquals(2, WcWidth.width(chars, 0, chars.length, true));
-		assertEquals(0, WcWidth.width(chars, 1, chars.length, true));
+		assertEquals(1, WcWidth.width(chars, 0, chars.length, true));
+		assertEquals(2, WcWidth.width(chars, 1, chars.length, true));
 
-		// Chained prepends and a variation selector also keep the width of the base they join.
 		chars = "\u0600\u0600\u4E2D".toCharArray();
-		assertEquals(2, WcWidth.width(chars, 0, chars.length, true));
-		assertEquals(0, WcWidth.width(chars, 1, chars.length, true));
-		assertEquals(0, WcWidth.width(chars, 2, chars.length, true));
+		assertEquals(1, WcWidth.width(chars, 0, chars.length, true));
+		assertEquals(1, WcWidth.width(chars, 1, chars.length, true));
+		assertEquals(2, WcWidth.width(chars, 2, chars.length, true));
 		chars = "\u0600\u2764\uFE0F".toCharArray();
-		assertEquals(2, WcWidth.width(chars, 0, chars.length, true));
-		assertEquals(0, WcWidth.width(chars, 1, chars.length, true));
+		assertEquals(1, WcWidth.width(chars, 0, chars.length, true));
+		assertEquals(2, WcWidth.width(chars, 1, chars.length, true));
+		// The Arabic number sign and a digit are two cells together.
+		chars = "\u0601\u06F1".toCharArray();
+		assertEquals(1, WcWidth.width(chars, 0, chars.length, true));
+		assertEquals(1, WcWidth.width(chars, 1, chars.length, true));
 	}
 
 	private static void assertTerminalWidth(int expected, String text) {
