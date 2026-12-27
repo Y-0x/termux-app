@@ -23,7 +23,8 @@ import com.termux.terminal.control.ApcHandler;
 import com.termux.terminal.control.SgrHandler;
 import com.termux.terminal.screen.ScreenOperations;
 import com.termux.terminal.screen.TerminalModes;
-import com.termux.terminal.screen.LocalEchoController;
+import com.termux.terminal.screen.LocalEcho;
+import com.termux.terminal.screen.ScreenWriter;
 import com.termux.terminal.graphics.TerminalSixel;
 import com.termux.terminal.graphics.ITermImage;
 import com.termux.terminal.unicode.WcWidth;
@@ -49,7 +50,8 @@ import com.termux.terminal.unicode.WcWidth;
  */
 public final class TerminalEmulator {
 
-    private final LocalEchoController mLocalEchoController = new LocalEchoController(this);
+    private final ScreenWriter mScreenWriter = new ScreenWriter(this);
+    private final LocalEcho mLocalEchoHandler = new LocalEcho(this);
     private final SgrHandler mSgrFeature = new SgrHandler(this);
     private final OscHandler mOscHandler = new OscHandler(this);
     private final ApcHandler mApcHandler = new ApcHandler(this);
@@ -1621,7 +1623,7 @@ public final class TerminalEmulator {
      * @param codePoint The code point of the character to display
      */
     public void emitCodePoint(int codePoint) {
-        mLocalEchoController.emitCodePoint(codePoint);
+        mScreenWriter.emitCodePoint(codePoint);
     }
 
     /**
@@ -1630,20 +1632,20 @@ public final class TerminalEmulator {
      * that is arriving from the pty at the same time.
      */
     public void appendLocalEcho(String text) {
-        mLocalEchoController.appendLocalEcho(text);
+        mLocalEchoHandler.appendLocalEcho(text);
     }
 
     public boolean wideDisplayCharacterStartingAt(int row, int column) {
-        return mLocalEchoController.wideDisplayCharacterStartingAt(row, column);
+        return mScreenWriter.wideDisplayCharacterStartingAt(row, column);
     }
 
     public void eraseLastLocalEchoCharacter() {
-        mLocalEchoController.eraseLastLocalEchoCharacter();
+        mLocalEchoHandler.eraseLastLocalEchoCharacter();
     }
 
     /** Draws an already decoded and character set translated code point at the cursor. */
     public void writeCodePointToScreen(int codePoint) {
-        mLocalEchoController.writeCodePointToScreen(codePoint);
+        mScreenWriter.writeCodePointToScreen(codePoint);
     }
 
     /**
