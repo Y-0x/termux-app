@@ -1,7 +1,9 @@
 package com.termux.terminal;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 
 import static android.view.KeyEvent.KEYCODE_BACK;
 import static android.view.KeyEvent.KEYCODE_BREAK;
@@ -129,7 +131,11 @@ public final class KeyHandler {
         TERMCAP_TO_KEYCODE.put("@8", KEYCODE_NUMPAD_ENTER);
     }
 
-    static String getCodeFromTermcap(String termcap, boolean cursorKeysApplication, boolean keypadApplication) {
+    public static Set<String> getTermcapNames() {
+        return Collections.unmodifiableSet(TERMCAP_TO_KEYCODE.keySet());
+    }
+
+    public static String getCodeFromTermcap(String termcap, boolean cursorKeysApplication, boolean keypadApplication) {
         Integer keyCodeAndMod = TERMCAP_TO_KEYCODE.get(termcap);
         if (keyCodeAndMod == null) return null;
         int keyCode = keyCodeAndMod;
