@@ -1,4 +1,4 @@
-package com.termux.terminal;
+package com.termux.terminal.screen;
 
 import android.util.Base64;
 import java.nio.charset.StandardCharsets;
@@ -8,25 +8,27 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Stack;
 
+import com.termux.terminal.TerminalEmulator;
+import com.termux.terminal.TerminalBuffer;
 /** Extracted terminal feature: modes. */
-public final class TerminalModeController {
+public final class TerminalModes {
 
     static final String LOG_TAG = "TerminalModes";
     static final String CAP_TAG = "modes";
     private final TerminalEmulator host;
 
-    public TerminalModeController(TerminalEmulator host) { this.host = host; }
+    public TerminalModes(TerminalEmulator host) { this.host = host; }
 
 
-    static boolean isPermanentlyResetDecMode(int mode) {
+    public static boolean isPermanentlyResetDecMode(int mode) {
         return mode == 60; // DECHCCM, there is no horizontal scrolling.
     }
 
-    static boolean isPermanentlyResetAnsiMode(int mode) {
+    public static boolean isPermanentlyResetAnsiMode(int mode) {
         return mode == 1 || mode == 5 || (mode >= 7 && mode <= 11) || (mode >= 13 && mode <= 19);
     }
 
-    static int rememberedDecModeBit(int mode) {
+    public static int rememberedDecModeBit(int mode) {
         switch (mode) {
             case 4: return 1; // DECSCLM.
             case 18: return 1 << 1; // DECPFF.
@@ -40,15 +42,15 @@ public final class TerminalModeController {
         }
     }
 
-    boolean isConformanceLevelAtLeast(int vtLevel) {
+    public boolean isConformanceLevelAtLeast(int vtLevel) {
         return host.mConformanceLevel >= 60 + vtLevel;
     }
 
-    boolean isDecsetInternalBitSet(int bit) {
+    public boolean isDecsetInternalBitSet(int bit) {
         return (host.mCurrentDecSetFlags & bit) != 0;
     }
 
-    void setDecsetinternalBit(int internalBit, boolean set) {
+    public void setDecsetinternalBit(int internalBit, boolean set) {
         if (set) {
             // The mouse modes are mutually exclusive.
             if (internalBit == TerminalEmulator.DECSET_BIT_MOUSE_TRACKING_PRESS_RELEASE) {
@@ -64,7 +66,7 @@ public final class TerminalModeController {
         }
     }
 
-    static int mapDecSetBitToInternalBit(int decsetBit) {
+    public static int mapDecSetBitToInternalBit(int decsetBit) {
         switch (decsetBit) {
             case 1:
                 return TerminalEmulator.DECSET_BIT_APPLICATION_CURSOR_KEYS;
@@ -100,7 +102,7 @@ public final class TerminalModeController {
         }
     }
 
-    int decPrivateModeValue(int mode) {
+    public int decPrivateModeValue(int mode) {
         if (mode == 47 || mode == 1047 || mode == 1049) {
             // This state is carried by host.mScreen pointer.
             return (host.mScreen == host.mAltBuffer) ? 1 : 2;
@@ -244,7 +246,7 @@ public final class TerminalModeController {
         }
     }
 
-    void doSetMode(boolean newValue) {
+    public void doSetMode(boolean newValue) {
         int modeBit = host.getArg0(0);
         switch (modeBit) {
             case 4: // Set="Insert Mode". Reset="Replace Mode". (IRM).

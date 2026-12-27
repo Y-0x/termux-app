@@ -1,4 +1,4 @@
-package com.termux.terminal;
+package com.termux.terminal.unicode;
 
 /**
  * The extended grapheme cluster boundaries of Unicode Standard Annex 29, rules GB3 to GB999, decided with the properties
@@ -8,7 +8,7 @@ package com.termux.terminal;
  * Printable ASCII always starts a cell, also after a prepended character. A terminal has to keep the letters that a
  * person types in their own cells, so rule GB9b does not apply to them.
  */
-final class GraphemeBreak {
+public final class GraphemeBreak {
 
     private GraphemeBreak() {
     }
@@ -77,7 +77,7 @@ final class GraphemeBreak {
      * Tells if a code point can change the width of a cell when grapheme clustering is toggled. Printable ASCII never
      * takes part in a grapheme cluster, so rows made only of ASCII can keep their layout.
      */
-    static boolean affectsClustering(int codePoint) {
+    public static boolean affectsClustering(int codePoint) {
         if (codePoint >= 0x20 && codePoint < 0x7F) return false;
         final int properties = UnicodeTables.properties(codePoint);
         if (UnicodeTables.isEmojiModifier(properties)) return true;

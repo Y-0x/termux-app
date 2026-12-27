@@ -1,4 +1,4 @@
-package com.termux.terminal;
+package com.termux.terminal.control;
 
 import android.util.Base64;
 import java.nio.charset.StandardCharsets;
@@ -9,29 +9,31 @@ import java.util.Objects;
 import java.util.Stack;
 import com.termux.terminal.screen.SavedScreenState;
 
+import com.termux.terminal.TerminalEmulator;
+import com.termux.terminal.TextStyle;
 /** Extracted terminal feature: protocol.esc. */
-public final class EscDispatcher {
+public final class EscHandler {
 
     static final String LOG_TAG = "TerminalEsc";
     static final String CAP_TAG = "protocol.esc";
     private final TerminalEmulator host;
 
-    public EscDispatcher(TerminalEmulator host) { this.host = host; }
+    public EscHandler(TerminalEmulator host) { this.host = host; }
 
 
-    void startEscapeSequence() {
+    public void startEscapeSequence() {
         host.mEscapeState = TerminalEmulator.ESC;
         host.mArgIndex = 0;
         Arrays.fill(host.mArgs, -1);
         host.mArgsSubParamsBitSet = 0;
     }
 
-    void continueSequence(int state) {
+    public void continueSequence(int state) {
         host.mEscapeState = state;
         host.mContinueSequence = true;
     }
 
-    void doEscPound(int b) {
+    public void doEscPound(int b) {
         switch (b) {
             case '8': // Esc # 8 - DEC screen alignment test - fill screen with E's.
                 // xterm also clears origin mode, resets the margins and homes the cursor.
@@ -48,7 +50,7 @@ public final class EscDispatcher {
         }
     }
 
-    void doEsc(int b) {
+    public void doEsc(int b) {
         switch (b) {
             case '#':
                 host.continueSequence(TerminalEmulator.ESC_POUND);
@@ -164,7 +166,7 @@ public final class EscDispatcher {
         }
     }
 
-    void saveCursor() {
+    public void saveCursor() {
         SavedScreenState state = (host.mScreen == host.mMainBuffer) ? host.mSavedStateMain : host.mSavedStateAlt;
         state.mSavedCursorRow = host.mCursorRow;
         state.mSavedCursorCol = host.mCursorCol;
@@ -180,7 +182,7 @@ public final class EscDispatcher {
         state.mSavedAboutToAutoWrap = host.mAboutToAutoWrap;
     }
 
-    void restoreCursor() {
+    public void restoreCursor() {
         SavedScreenState state = (host.mScreen == host.mMainBuffer) ? host.mSavedStateMain : host.mSavedStateAlt;
         host.setCursorRowCol(state.mSavedCursorRow, state.mSavedCursorCol);
         host.mEffect = state.mSavedEffect;

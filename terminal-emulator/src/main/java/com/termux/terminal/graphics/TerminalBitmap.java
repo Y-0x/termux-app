@@ -1,4 +1,4 @@
-package com.termux.terminal;
+package com.termux.terminal.graphics;
 
 import android.app.WallpaperManager;
 import android.graphics.Bitmap;
@@ -12,6 +12,11 @@ import android.os.Build;
 
 import java.util.Properties;
 
+import com.termux.terminal.TerminalSessionClient;
+import com.termux.terminal.TerminalBuffer;
+import com.termux.terminal.TextStyle;
+import com.termux.terminal.Logger;
+import com.termux.terminal.AndroidUtils;
 /**
  * A terminal bitmap for images.
  */
@@ -130,17 +135,17 @@ public class TerminalBitmap {
     protected final TerminalSessionClient mClient;
 
     protected int mBitmapNum;
-    protected Bitmap mBitmap;
+    public Bitmap mBitmap;
     
-    protected int mCellWidth;
-    protected int mCellHeight;
+    public int mCellWidth;
+    public int mCellHeight;
 
-    protected int mScrollLines;
+    public int mScrollLines;
 
-    protected int[] mCursorDelta;
+    public int[] mCursorDelta;
 
 
-    protected TerminalBitmap(TerminalSessionClient client, int bitmapNum, Bitmap bitmap,
+    public TerminalBitmap(TerminalSessionClient client, int bitmapNum, Bitmap bitmap,
                              int cellWidth, int cellHeight,
                              int scrollLines, int[] cursorDelta) {
         mClient = client;
@@ -469,7 +474,7 @@ public class TerminalBitmap {
      * Pick a power of two subsampling factor that keeps the decoded bitmap within the memory
      * budget while still leaving at least 2x oversampling for the final filtered downscale.
      */
-    static int calculateInSampleSize(int imageWidth, int imageHeight, int targetWidth, int targetHeight) {
+    public static int calculateInSampleSize(int imageWidth, int imageHeight, int targetWidth, int targetHeight) {
         if (imageWidth <= 0 || imageHeight <= 0 || targetWidth <= 0 || targetHeight <= 0) return 1;
         int sampleSize = 1;
         while (sampleSize < (1 << 30)) {
@@ -526,7 +531,7 @@ public class TerminalBitmap {
     }
 
     /** Compute the cell-aligned bitmap size used for an inline image or sixel. */
-    static int[] computeConstrainedBitmapSize(int sourceWidth, int sourceHeight,
+    public static int[] computeConstrainedBitmapSize(int sourceWidth, int sourceHeight,
                                               int cellWidth, int cellHeight, int columns) {
         if (sourceWidth <= 0 || sourceHeight <= 0 || cellWidth <= 0 || cellHeight <= 0 || columns <= 0) {
             return null;

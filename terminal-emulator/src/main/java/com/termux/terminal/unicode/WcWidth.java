@@ -1,4 +1,4 @@
-package com.termux.terminal;
+package com.termux.terminal.unicode;
 
 /**
  * Implementation of wcwidth(3) with the tables of the official Unicode data, with the width of a cell that depends on the characters around it:
@@ -133,7 +133,7 @@ public final class WcWidth {
     }
 
     /** Tells if a code point has an emoji and a text variation sequence, so that U+FE0F and U+FE0E change its look. */
-    static boolean hasEmojiVariation(int codePoint) {
+    public static boolean hasEmojiVariation(int codePoint) {
         return UnicodeTables.hasVariationSequence(UnicodeTables.properties(codePoint));
     }
 
@@ -169,7 +169,7 @@ public final class WcWidth {
      * prepended character is handled separately by the row, so that ordinary wide characters can skip the boundary
      * scan when no prepended character is present.
      */
-    static boolean canJoinPreviousCell(int codePoint) {
+    public static boolean canJoinPreviousCell(int codePoint) {
         if (codePoint >= 0x20 && codePoint < 0x7F) return false;
         final int properties = UnicodeTables.properties(codePoint);
         if (UnicodeTables.isEmojiModifier(properties) || UnicodeTables.isExtendedPictographic(properties)) return true;

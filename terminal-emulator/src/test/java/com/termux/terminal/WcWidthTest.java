@@ -2,6 +2,7 @@ package com.termux.terminal;
 
 import junit.framework.TestCase;
 
+import com.termux.terminal.unicode.WcWidth;
 public class WcWidthTest extends TestCase {
 
 	private static void assertWidthIs(int expectedWidth, int codePoint) {

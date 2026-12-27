@@ -10,6 +10,9 @@ import android.graphics.Rect;
 
 import android.os.SystemClock;
 
+import com.termux.terminal.graphics.TerminalSixel;
+import com.termux.terminal.graphics.TerminalBitmap;
+import com.termux.terminal.unicode.WcWidth;
 /**
  * A circular buffer of {@link TerminalRow}:s which keeps notes about what is visible on a logical screen and the scroll
  * history.
@@ -26,9 +29,9 @@ public final class TerminalBuffer {
 
     TerminalRow[] mLines;
     /** The length of {@link #mLines}. */
-    int mTotalRows;
+    public int mTotalRows;
     /** The number of rows and columns visible on the screen. */
-    int mScreenRows, mColumns;
+    public int mScreenRows, mColumns;
     /** The number of rows kept in history. */
     private int mActiveTranscriptRows = 0;
     /** The index in the circular buffer where the visible screen starts. */

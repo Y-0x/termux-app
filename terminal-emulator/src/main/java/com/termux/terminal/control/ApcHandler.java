@@ -1,4 +1,4 @@
-package com.termux.terminal;
+package com.termux.terminal.control;
 
 import android.util.Base64;
 import java.nio.charset.StandardCharsets;
@@ -8,6 +8,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Stack;
 
+import com.termux.terminal.TerminalEmulator;
 /** Extracted terminal feature: protocol.apc. */
 public final class ApcHandler {
 
@@ -18,7 +19,7 @@ public final class ApcHandler {
     public ApcHandler(TerminalEmulator host) { this.host = host; }
 
 
-    void receiveApc(final int b) {
+    public void receiveApc(final int b) {
         switch (b) {
             case 27: // Escape.
                 host.continueSequence(TerminalEmulator.ESC_APC__ESC);
@@ -28,7 +29,7 @@ public final class ApcHandler {
         }
     }
 
-    void receiveApcEsc(final int b) {
+    public void receiveApcEsc(final int b) {
         switch (b) {
             case '\\':
                 //host.doApc();
@@ -46,6 +47,6 @@ public final class ApcHandler {
 
     public void clearApcTypeVariables() {}
 
-    void doApc() {}
+    public void doApc() {}
 
 }

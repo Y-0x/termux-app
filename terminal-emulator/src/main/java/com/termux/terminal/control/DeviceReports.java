@@ -1,12 +1,12 @@
-package com.termux.terminal.protocol;
+package com.termux.terminal.control;
 
-import com.termux.terminal.CapabilityDatabase;
+import com.termux.terminal.control.CapabilityDatabase;
 import com.termux.terminal.Logger;
 import com.termux.terminal.TerminalOutput;
 import com.termux.terminal.TerminalSessionClient;
 
 /** Formats fixed device reports and answers XTGETTCAP capability queries. */
-public final class DeviceReportService {
+public final class DeviceReports {
 
     public static final String LOG_TAG = "TerminalReports";
     public static final String CAP_TAG = "protocol.device-reports";

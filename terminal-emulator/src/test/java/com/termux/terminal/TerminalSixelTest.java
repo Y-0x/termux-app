@@ -1,5 +1,7 @@
 package com.termux.terminal;
 
+
+import com.termux.terminal.graphics.TerminalSixel;
 public class TerminalSixelTest extends TerminalTestCase {
 
     public void testPercentToByteRoundsAndClamps() {

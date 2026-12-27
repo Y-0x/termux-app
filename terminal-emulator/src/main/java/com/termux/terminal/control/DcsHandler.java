@@ -1,4 +1,4 @@
-package com.termux.terminal;
+package com.termux.terminal.control;
 
 import android.util.Base64;
 import java.nio.charset.StandardCharsets;
@@ -8,6 +8,10 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Stack;
 
+import com.termux.terminal.TerminalEmulator;
+import com.termux.terminal.TextStyle;
+import com.termux.terminal.Logger;
+import com.termux.terminal.graphics.TerminalSixel;
 /** Extracted terminal feature: protocol.dcs. */
 public final class DcsHandler {
 
@@ -18,7 +22,7 @@ public final class DcsHandler {
     public DcsHandler(TerminalEmulator host) { this.host = host; }
 
 
-    void doDcs(final int b) {
+    public void doDcs(final int b) {
         if (
             // End of DCS if string terminator ST `TerminalEmulator.ESC \` received.
             (host.ESC_DCS__ESC && b == '\\') ||
@@ -176,7 +180,7 @@ public final class DcsHandler {
         host.mScreen.sixelClear();
     }
 
-    void startIfSixelDcs() {
+    public void startIfSixelDcs() {
         int[] sixelDcsSetupArgs = host.getSixelDcsSetupArgs(host.mTerminalControlArgs.toString(), 0);
         if (sixelDcsSetupArgs != null) {
             host.mIsFastPathDcs = true;
@@ -196,7 +200,7 @@ public final class DcsHandler {
         }
     }
 
-    int[] getSixelDcsSetupArgs(String dcs, int index) {
+    public int[] getSixelDcsSetupArgs(String dcs, int index) {
         int[] args = {-1, -1, -1};
 
         if (dcs.charAt(index) == 'q') return args;
@@ -242,7 +246,7 @@ public final class DcsHandler {
         return null;
     }
 
-    boolean processSixelDcs(String dcs) {
+    public boolean processSixelDcs(String dcs) {
         int index = 0;
 
         char ch;

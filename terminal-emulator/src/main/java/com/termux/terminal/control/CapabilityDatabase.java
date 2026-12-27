@@ -1,8 +1,9 @@
-package com.termux.terminal;
+package com.termux.terminal.control;
 
 import java.util.HashMap;
 import java.util.Map;
 
+import com.termux.terminal.KeyHandler;
 /** Static capability database used to answer XTGETTCAP (DCS +q) requests. */
 public final class CapabilityDatabase {
 

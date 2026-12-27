@@ -1,9 +1,12 @@
-package com.termux.terminal;
+package com.termux.terminal.graphics;
 
 import android.util.Base64;
 
 import java.util.Arrays;
 
+import com.termux.terminal.TerminalEmulator;
+import com.termux.terminal.TerminalSessionClient;
+import com.termux.terminal.Logger;
 /**
  * An iTerm image received via `OSC 1337`.
  *
@@ -66,7 +69,7 @@ public class ITermImage {
 
 
 
-    protected ITermImage(TerminalSessionClient client, boolean isMultiPart) {
+    public ITermImage(TerminalSessionClient client, boolean isMultiPart) {
         mClient = client;
 
         mIsMultipart = isMultiPart;

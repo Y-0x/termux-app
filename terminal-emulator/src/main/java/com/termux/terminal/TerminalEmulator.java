@@ -2,10 +2,10 @@ package com.termux.terminal;
 
 import android.util.Base64;
 
-import com.termux.terminal.attributes.SgrState;
-import com.termux.terminal.parser.TerminalParser;
-import com.termux.terminal.protocol.DeviceReportService;
-import com.termux.terminal.protocol.OscColorFeature;
+import com.termux.terminal.control.SgrState;
+import com.termux.terminal.control.TerminalParser;
+import com.termux.terminal.control.DeviceReports;
+import com.termux.terminal.control.OscColorHandler;
 import com.termux.terminal.screen.SavedScreenState;
 
 import java.nio.charset.StandardCharsets;
@@ -15,6 +15,18 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Stack;
 
+import com.termux.terminal.control.CsiHandler;
+import com.termux.terminal.control.EscHandler;
+import com.termux.terminal.control.OscHandler;
+import com.termux.terminal.control.DcsHandler;
+import com.termux.terminal.control.ApcHandler;
+import com.termux.terminal.control.SgrHandler;
+import com.termux.terminal.screen.ScreenOperations;
+import com.termux.terminal.screen.TerminalModes;
+import com.termux.terminal.screen.LocalEchoController;
+import com.termux.terminal.graphics.TerminalSixel;
+import com.termux.terminal.graphics.ITermImage;
+import com.termux.terminal.unicode.WcWidth;
 /**
  * Renders text into a screen. Contains all the terminal-specific knowledge and state. Emulates a subset of the X Window
  * System xterm terminal, which in turn is an emulator for a subset of the Digital Equipment Corporation vt100 terminal.
@@ -38,17 +50,17 @@ import java.util.Stack;
 public final class TerminalEmulator {
 
     private final LocalEchoController mLocalEchoController = new LocalEchoController(this);
-    private final SgrFeature mSgrFeature = new SgrFeature(this);
+    private final SgrHandler mSgrFeature = new SgrHandler(this);
     private final OscHandler mOscHandler = new OscHandler(this);
     private final ApcHandler mApcHandler = new ApcHandler(this);
     private final DcsHandler mDcsHandler = new DcsHandler(this);
-    private final EscDispatcher mEscDispatcher = new EscDispatcher(this);
-    private final CsiDispatcher mCsiDispatcher = new CsiDispatcher(this);
-    private final ScreenController mScreenController = new ScreenController(this);
-    private final TerminalModeController mModeController = new TerminalModeController(this);
+    private final EscHandler mEscDispatcher = new EscHandler(this);
+    private final CsiHandler mCsiDispatcher = new CsiHandler(this);
+    private final ScreenOperations mScreenController = new ScreenOperations(this);
+    private final TerminalModes mModeController = new TerminalModes(this);
 
     /** Log unknown or unimplemented escape sequences received from the shell process. */
-    static final boolean LOG_ESCAPE_SEQUENCES = false;
+    public static final boolean LOG_ESCAPE_SEQUENCES = false;
 
     public static final int MOUSE_LEFT_BUTTON = 0;
 
@@ -70,21 +82,21 @@ public final class TerminalEmulator {
      */
 
     /** Escape processing: Not currently in an escape sequence. */
-    static final int ESC_NONE = 0;
+    public static final int ESC_NONE = 0;
     /** Escape processing: Have seen an ESC character - proceed to {@link #doEsc(int)} */
-    static final int ESC = 1;
+    public static final int ESC = 1;
     /** Escape processing: Have seen ESC POUND */
-    static final int ESC_POUND = 2;
+    public static final int ESC_POUND = 2;
     /** Escape processing: Have seen ESC and a character-set-select ( char */
-    static final int ESC_SELECT_LEFT_PAREN = 3;
+    public static final int ESC_SELECT_LEFT_PAREN = 3;
     /** Escape processing: Have seen ESC and a character-set-select ) char */
-    static final int ESC_SELECT_RIGHT_PAREN = 4;
+    public static final int ESC_SELECT_RIGHT_PAREN = 4;
     /** Escape processing: "ESC [" or CSI (Control Sequence Introducer). */
-    static final int ESC_CSI = 6;
+    public static final int ESC_CSI = 6;
     /** Escape processing: ESC [ ? */
-    static final int ESC_CSI_QUESTIONMARK = 7;
+    public static final int ESC_CSI_QUESTIONMARK = 7;
     /** Escape processing: ESC [ $ */
-    static final int ESC_CSI_DOLLAR = 8;
+    public static final int ESC_CSI_DOLLAR = 8;
     /** Escape processing: ESC % */
     static final int ESC_PERCENT = 9;
     /**
@@ -120,11 +132,11 @@ public final class TerminalEmulator {
      * <p>
      * - https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Operating-System-Commands
      */
-    static final int ESC_OSC = 10;
+    public static final int ESC_OSC = 10;
     /** Escape processing: `ESC` received while receiving a {@link #ESC_OSC} command.  */
-    static final int ESC_OSC__ESC = 11;
+    public static final int ESC_OSC__ESC = 11;
     /** Escape processing: ESC [ > */
-    static final int ESC_CSI_BIGGERTHAN = 12;
+    public static final int ESC_CSI_BIGGERTHAN = 12;
     /**
      * Escape procession: `ESC P` for Device Control String (DCS)
      * <p>
@@ -146,19 +158,19 @@ public final class TerminalEmulator {
      * <p>
      * - https://vt100.net/docs/vt220-rm/chapter2.html#S2.5.3
      */
-    static final int ESC_DCS = 13;
+    public static final int ESC_DCS = 13;
     /** Escape processing: CSI > */
-    static final int ESC_CSI_QUESTIONMARK_ARG_DOLLAR = 14;
+    public static final int ESC_CSI_QUESTIONMARK_ARG_DOLLAR = 14;
     /** Escape processing: CSI $ARGS ' ' */
-    static final int ESC_CSI_ARGS_SPACE = 15;
+    public static final int ESC_CSI_ARGS_SPACE = 15;
     /** Escape processing: CSI $ARGS '*' */
-    static final int ESC_CSI_ARGS_ASTERIX = 16;
+    public static final int ESC_CSI_ARGS_ASTERIX = 16;
     /** Escape processing: CSI " */
-    static final int ESC_CSI_DOUBLE_QUOTE = 17;
+    public static final int ESC_CSI_DOUBLE_QUOTE = 17;
     /** Escape processing: CSI ' */
-    static final int ESC_CSI_SINGLE_QUOTE = 18;
+    public static final int ESC_CSI_SINGLE_QUOTE = 18;
     /** Escape processing: CSI ! */
-    static final int ESC_CSI_EXCLAMATION = 19;
+    public static final int ESC_CSI_EXCLAMATION = 19;
     /**
      * Escape processing: `ESC _` for Application Program Command (APC).
      * <p>
@@ -181,20 +193,20 @@ public final class TerminalEmulator {
      * <p>
      * - https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Application-Program-Command-functions
      */
-    static final int ESC_APC = 20;
+    public static final int ESC_APC = 20;
     /** Escape processing: `ESC` received while receiving a {@link #ESC_APC} command.  */
-    static final int ESC_APC__ESC = 21;
+    public static final int ESC_APC__ESC = 21;
     /** Escape processing: ESC [ <parameter bytes> */
-    static final int ESC_CSI_UNSUPPORTED_PARAMETER_BYTE = 22;
+    public static final int ESC_CSI_UNSUPPORTED_PARAMETER_BYTE = 22;
     /** Escape processing: ESC [ <parameter bytes> <intermediate bytes> */
-    static final int ESC_CSI_UNSUPPORTED_INTERMEDIATE_BYTE = 23;
+    public static final int ESC_CSI_UNSUPPORTED_INTERMEDIATE_BYTE = 23;
 
     /** The number of parameter arguments including colon separated sub-parameters. */
     static final int MAX_ESCAPE_PARAMETERS = 32;
 
     /** DECSET 1 - application cursor keys. */
-    static final int DECSET_BIT_APPLICATION_CURSOR_KEYS = 1;
-    static final int DECSET_BIT_REVERSE_VIDEO = 1 << 1;
+    public static final int DECSET_BIT_APPLICATION_CURSOR_KEYS = 1;
+    public static final int DECSET_BIT_REVERSE_VIDEO = 1 << 1;
     /**
      * http://www.vt100.net/docs/vt510-rm/DECOM: "When DECOM is set, the home cursor position is at the upper-left
      * corner of the screen, within the margins. The starting point for line numbers depends on the current top margin
@@ -202,48 +214,48 @@ public final class TerminalEmulator {
      * upper-left corner of the screen. The starting point for line numbers is independent of the margins. The cursor
      * can move outside of the margins."
      */
-    static final int DECSET_BIT_ORIGIN_MODE = 1 << 2;
+    public static final int DECSET_BIT_ORIGIN_MODE = 1 << 2;
     /**
      * http://www.vt100.net/docs/vt510-rm/DECAWM: "If the DECAWM function is set, then graphic characters received when
      * the cursor is at the right border of the page appear at the beginning of the next line. Any text on the page
      * scrolls up if the cursor is at the end of the scrolling region. If the DECAWM function is reset, then graphic
      * characters received when the cursor is at the right border of the page replace characters already on the page."
      */
-    static final int DECSET_BIT_AUTOWRAP = 1 << 3;
+    public static final int DECSET_BIT_AUTOWRAP = 1 << 3;
     /** DECSET 25 - if the cursor should be enabled, {@link #isCursorEnabled()}. */
-    static final int DECSET_BIT_CURSOR_ENABLED = 1 << 4;
-    static final int DECSET_BIT_APPLICATION_KEYPAD = 1 << 5;
+    public static final int DECSET_BIT_CURSOR_ENABLED = 1 << 4;
+    public static final int DECSET_BIT_APPLICATION_KEYPAD = 1 << 5;
     /** DECSET 1000 - if to report mouse press&release events. */
-    static final int DECSET_BIT_MOUSE_TRACKING_PRESS_RELEASE = 1 << 6;
+    public static final int DECSET_BIT_MOUSE_TRACKING_PRESS_RELEASE = 1 << 6;
     /** DECSET 1002 - like 1000, but report moving mouse while pressed. */
-    static final int DECSET_BIT_MOUSE_TRACKING_BUTTON_EVENT = 1 << 7;
+    public static final int DECSET_BIT_MOUSE_TRACKING_BUTTON_EVENT = 1 << 7;
     /** DECSET 1004 - NOT implemented. */
-    static final int DECSET_BIT_SEND_FOCUS_EVENTS = 1 << 8;
+    public static final int DECSET_BIT_SEND_FOCUS_EVENTS = 1 << 8;
     /** DECSET 1006 - SGR-like mouse protocol (the modern sane choice). */
-    static final int DECSET_BIT_MOUSE_PROTOCOL_SGR = 1 << 9;
+    public static final int DECSET_BIT_MOUSE_PROTOCOL_SGR = 1 << 9;
     /** DECSET 2004 - see {@link #paste(String)} */
-    static final int DECSET_BIT_BRACKETED_PASTE_MODE = 1 << 10;
+    public static final int DECSET_BIT_BRACKETED_PASTE_MODE = 1 << 10;
     /** Toggled with DECLRMM - http://www.vt100.net/docs/vt510-rm/DECLRMM */
-    static final int DECSET_BIT_LEFTRIGHT_MARGIN_MODE = 1 << 11;
+    public static final int DECSET_BIT_LEFTRIGHT_MARGIN_MODE = 1 << 11;
     /** Not really DECSET bit... - http://www.vt100.net/docs/vt510-rm/DECSACE */
     static final int DECSET_BIT_RECTANGULAR_CHANGEATTRIBUTE = 1 << 12;
     /** DECSET 45, reverse wrap-around to lines that were wrapped. */
-    static final int DECSET_BIT_REVERSE_WRAP = 1 << 13;
+    public static final int DECSET_BIT_REVERSE_WRAP = 1 << 13;
     /** DECSET 1045, reverse wrap-around to any line, and from the top margin to the bottom margin. */
-    static final int DECSET_BIT_REVERSE_WRAP_EXTENDED = 1 << 14;
+    public static final int DECSET_BIT_REVERSE_WRAP_EXTENDED = 1 << 14;
 
 
-    String mTitle;
-    final Stack<String> mTitleStack = new Stack<>();
+    public String mTitle;
+    public final Stack<String> mTitleStack = new Stack<>();
 
     /** The cursor position. Between (0,0) and (mRows-1, mColumns-1). */
-    int mCursorRow, mCursorCol;
+    public int mCursorRow, mCursorCol;
 
     /** The number of character rows and columns in the terminal screen. */
     public int mRows, mColumns;
 
     /** Size of a terminal cell in pixels. */
-    int mCellWidthPixels, mCellHeightPixels;
+    public int mCellWidthPixels, mCellHeightPixels;
 
     /** The number of terminal transcript rows that can be scrolled back to. */
     public static final int TERMINAL_TRANSCRIPT_ROWS_MIN = 100;
@@ -260,20 +272,20 @@ public final class TerminalEmulator {
     public static final Integer[] TERMINAL_CURSOR_STYLES_LIST = new Integer[]{TERMINAL_CURSOR_STYLE_BLOCK, TERMINAL_CURSOR_STYLE_UNDERLINE, TERMINAL_CURSOR_STYLE_BAR};
 
     /** The terminal cursor styles. */
-    int mCursorStyle = DEFAULT_TERMINAL_CURSOR_STYLE;
+    public int mCursorStyle = DEFAULT_TERMINAL_CURSOR_STYLE;
 
 
     /** The normal screen buffer. Stores the characters that appear on the screen of the emulated terminal. */
-    final TerminalBuffer mMainBuffer;
+    public final TerminalBuffer mMainBuffer;
     /**
      * The alternate screen buffer, exactly as large as the display and contains no additional saved lines (so that when
      * the alternate screen buffer is active, you cannot scroll back to view saved lines).
      * <p>
      * See http://www.xfree86.org/current/ctlseqs.html#The%20Alternate%20Screen%20Buffer
      */
-    final TerminalBuffer mAltBuffer;
+    public final TerminalBuffer mAltBuffer;
     /** The current screen buffer, pointing at either {@link #mMainBuffer} or {@link #mAltBuffer}. */
-    TerminalBuffer mScreen;
+    public TerminalBuffer mScreen;
 
     /** Guards the emulator state between the output parser thread and the UI thread. */
     final Object mLock = new Object();
@@ -284,37 +296,37 @@ public final class TerminalEmulator {
     }
 
     /** The terminal session this emulator is bound to. */
-    final TerminalOutput mSession;
+    public final TerminalOutput mSession;
 
-    TerminalSessionClient mClient;
+    public TerminalSessionClient mClient;
 
     /** Keeps track of the current argument of the current escape sequence. Ranges from 0 to MAX_ESCAPE_PARAMETERS-1. */
-    int mArgIndex;
+    public int mArgIndex;
     /** Holds the arguments of the current escape sequence. */
-    final int[] mArgs = new int[MAX_ESCAPE_PARAMETERS];
+    public final int[] mArgs = new int[MAX_ESCAPE_PARAMETERS];
     /** Holds the bit flags which arguments are sub parameters (after a colon) - bit N is set if <code>mArgs[N]</code> is a sub parameter. */
-    int mArgsSubParamsBitSet = 0;
+    public int mArgsSubParamsBitSet = 0;
 
 
 
     /**
      * The initial capacity for {@link #mTerminalControlArgs}.
      */
-    static final int TERMINAL_CONTROL_ARGS__INITIAL_CAPACITY = 16;
+    public static final int TERMINAL_CONTROL_ARGS__INITIAL_CAPACITY = 16;
 
     /**
      * The default max length for {@link #mTerminalControlArgs}.
      * Needs to be large enough to contain reasonable OSC 52 pastes, sixel and iterm images data.
      */
-    static final int TERMINAL_CONTROL_ARGS__DEFAULT_MAX_LENGTH = 16384;
+    public static final int TERMINAL_CONTROL_ARGS__DEFAULT_MAX_LENGTH = 16384;
 
     /**
      * The max length for {@link #mTerminalControlArgs} used by {@link #collectTerminalControlArgs(int)}.
      */
-    int mTerminalControlArgsMaxLength = TERMINAL_CONTROL_ARGS__DEFAULT_MAX_LENGTH;
+    public int mTerminalControlArgsMaxLength = TERMINAL_CONTROL_ARGS__DEFAULT_MAX_LENGTH;
 
     /** The terminal control arguments string buffer, like for OSC, DCS, APC commands. */
-    StringBuilder mTerminalControlArgs = new StringBuilder(TERMINAL_CONTROL_ARGS__INITIAL_CAPACITY);
+    public StringBuilder mTerminalControlArgs = new StringBuilder(TERMINAL_CONTROL_ARGS__INITIAL_CAPACITY);
 
 
 
@@ -323,7 +335,7 @@ public final class TerminalEmulator {
      * This will be set as soon as `type` followed by `;` is received, and before any further
      * optional parameters are received.
      */
-    int mOscType = -1;
+    public int mOscType = -1;
 
     /**
      * If `true`, then `processCodePoint()` will directly call `receiveOsc()` as a fast path
@@ -331,7 +343,7 @@ public final class TerminalEmulator {
      *
      * Can be enabled for OSC commands via {@link #setOscTypeVariables()}.
      */
-    boolean mIsFastPathOsc = false;
+    public boolean mIsFastPathOsc = false;
 
     /**
      * If `true`, then `processCodePoint()` will not print any CR/LF characters received.
@@ -339,7 +351,7 @@ public final class TerminalEmulator {
      *
      * Can be enabled for OSC commands via {@link #setOscTypeVariables()}.
      */
-    boolean mIgnoreCrLfForOsc = false;
+    public boolean mIgnoreCrLfForOsc = false;
 
 
     /**
@@ -348,37 +360,37 @@ public final class TerminalEmulator {
      *
      * Can be enabled for DCS commands via {@link #doDcs(int)}.
      */
-    boolean mIsFastPathDcs = false;
+    public boolean mIsFastPathDcs = false;
 
     /** Whether processing an `ESC` for a DCS command. */
-    boolean ESC_DCS__ESC = false;
+    public boolean ESC_DCS__ESC = false;
 
 
     /** Whether processing a sixel `DCS q s..s ST` or `DCS P1; P2; P3; q s..s ST` command to create a {@link TerminalSixel}. */
-    boolean ESC_DCS__SIXEL = false;
+    public boolean ESC_DCS__SIXEL = false;
 
     /** Whether to check if sixel command is being received when processing a DCS command. */
-    boolean ESC_DCS__CHECK_IF_SIXEL = true;
+    public boolean ESC_DCS__CHECK_IF_SIXEL = true;
 
     /** The command part number in case a long sixel command was broken into parts for processing. */
-    int mSixelCommandPartNum;
+    public int mSixelCommandPartNum;
 
     /**
      * The capacity to set for {@link #mTerminalControlArgs} used to store sixel commands before processing.
      *
      * See also {@link #ensureTerminalControlArgsCapacity(int)}.
      */
-    Integer mSixelArgsCapacity;
+    public Integer mSixelArgsCapacity;
 
     /**
      * The initial capacity for sixel args stored in {@link #mTerminalControlArgs}.
      */
-    static final int SIXEL_ARGS__INITIAL_CAPACITY = 256;
+    public static final int SIXEL_ARGS__INITIAL_CAPACITY = 256;
 
 
 
     /** The {@link ITermImage} if an iTerm image command is being processed. */
-    ITermImage mITermImage;
+    public ITermImage mITermImage;
 
 
 
@@ -386,57 +398,57 @@ public final class TerminalEmulator {
      * True if the current escape sequence should continue, false if the current escape sequence should be terminated.
      * Used when parsing a single character.
      */
-    boolean mContinueSequence;
+    public boolean mContinueSequence;
 
     /** The current state of the escape sequence state machine. One of the ESC_* constants. */
-    int mEscapeState;
+    public int mEscapeState;
 
-    final SavedScreenState mSavedStateMain = new SavedScreenState();
-    final SavedScreenState mSavedStateAlt = new SavedScreenState();
+    public final SavedScreenState mSavedStateMain = new SavedScreenState();
+    public final SavedScreenState mSavedStateAlt = new SavedScreenState();
 
     /** http://www.vt100.net/docs/vt102-ug/table5-15.html */
-    boolean mUseLineDrawingG0, mUseLineDrawingG1, mUseLineDrawingUsesG0 = true;
+    public boolean mUseLineDrawingG0, mUseLineDrawingG1, mUseLineDrawingUsesG0 = true;
 
     /**
      * @see TerminalEmulator#mapDecSetBitToInternalBit(int)
      */
-    int mCurrentDecSetFlags, mSavedDecSetFlags;
+    public int mCurrentDecSetFlags, mSavedDecSetFlags;
 
     /**
      * If insert mode (as opposed to replace mode) is active. In insert mode new characters are inserted, pushing
      * existing text to the right. Characters moved past the right margin are lost.
      */
-    boolean mInsertMode;
+    public boolean mInsertMode;
 
     /** Linefeed mode LNM, where LF, VT and FF also move the cursor to the left margin. */
-    boolean mLinefeedMode;
+    public boolean mLinefeedMode;
 
     /** ANSI mode 2, KAM. While it is set the keyboard is locked, see {@link #isKeyboardLocked()}. */
-    boolean mKeyboardLocked;
+    public boolean mKeyboardLocked;
 
-    static final int PROTECTED_MODE_OFF = 0;
-    static final int PROTECTED_MODE_DEC = 1;
-    static final int PROTECTED_MODE_ISO = 2;
+    public static final int PROTECTED_MODE_OFF = 0;
+    public static final int PROTECTED_MODE_DEC = 1;
+    public static final int PROTECTED_MODE_ISO = 2;
 
     /**
      * Which kind of protection the protected attribute of the cells stands for. Like in xterm both kinds use the same
      * attribute, DECSCA makes it DEC protection and SPA makes it ISO protection, see
      * {@link #isCellProtectedFromErase(int, int, boolean)}.
      */
-    int mProtectedMode = PROTECTED_MODE_OFF;
+    public int mProtectedMode = PROTECTED_MODE_OFF;
 
     /** The argument of the last DECSACE, 0 and 1 are a stream of characters and 2 is a rectangle. */
-    int mAttributeChangeExtent;
+    public int mAttributeChangeExtent;
 
     /**
      * DECSET 2027, grapheme clustering. When it is set the characters of a grapheme cluster are one cell, see
      * {@link WcWidth#width(char[], int, int)}. It is set by default so that emoji, flags and complex scripts line up
      * without a program having to ask for it; an application that measures code points itself can reset it.
      */
-    static final int GRAPHEME_CLUSTERING_MODE = 2027;
+    public static final int GRAPHEME_CLUSTERING_MODE = 2027;
 
     /** The state of {@link #GRAPHEME_CLUSTERING_MODE}, set unless an application resets the mode. */
-    boolean mGraphemeClusters = true;
+    public boolean mGraphemeClusters = true;
 
     /** The columns of DECCOLM when it is reset and when it is set. */
     static final int COLUMNS_IN_NARROW_MODE = 80;
@@ -445,55 +457,55 @@ public final class TerminalEmulator {
     /** No DECCOLM was done yet, the terminal has the columns of the view. */
     static final int COLUMN_MODE_VIEW = 0;
     /** DECCOLM was reset, the terminal has 80 columns, or all columns of the view when the view is narrower. */
-    static final int COLUMN_MODE_NARROW = 1;
+    public static final int COLUMN_MODE_NARROW = 1;
     /** DECCOLM was set, the terminal has 132 columns. */
-    static final int COLUMN_MODE_WIDE = 2;
+    public static final int COLUMN_MODE_WIDE = 2;
 
     /** DECSET 40. Remembered for DECRQM; DECCOLM itself works independently, as on other terminals. */
-    boolean mAllow80To132;
+    public boolean mAllow80To132;
 
     /** The column mode that DECCOLM chose, one of the COLUMN_MODE constants. */
-    int mColumnMode = COLUMN_MODE_VIEW;
+    public int mColumnMode = COLUMN_MODE_VIEW;
 
     /** The columns that the view has. */
     int mViewColumns;
 
     /** The values of the DEC private modes that were saved with "CSI ? Pm s", true is set. */
-    final HashMap<Integer, Boolean> mSavedDecModes = new HashMap<>();
+    public final HashMap<Integer, Boolean> mSavedDecModes = new HashMap<>();
 
     /** ANSI mode 12, SRM. While it is reset the terminal echoes what the keyboard sends, see {@link #isLocalEcho()}. */
-    boolean mLocalEcho;
+    public boolean mLocalEcho;
 
     /** DEC modes that have no effect here but are remembered, so that DECRQM reports what the application set. */
-    int mRememberedDecModes;
+    public int mRememberedDecModes;
 
     /** The SGR parameters that describe the current attributes and colors, starting with the reset 0. */
-    String currentSgrParameters() {
+    public String currentSgrParameters() {
         return mSgrFeature.currentSgrParameters();
     }
 
     /** The ANSI modes GATM, SRTM, VEM, HEM, PUM, FEAM, FETM, MATM, TTM, SATM, TSM and EBM, which are never set. */
     /** The DEC private modes that the terminal does not have, DECRQM reports them as permanently reset. */
-    static boolean isPermanentlyResetDecMode(int mode) {
-        return TerminalModeController.isPermanentlyResetDecMode(mode);
+    public static boolean isPermanentlyResetDecMode(int mode) {
+        return TerminalModes.isPermanentlyResetDecMode(mode);
     }
 
     static boolean isPermanentlyResetAnsiMode(int mode) {
-        return TerminalModeController.isPermanentlyResetAnsiMode(mode);
+        return TerminalModes.isPermanentlyResetAnsiMode(mode);
     }
 
-    static int rememberedDecModeBit(int mode) {
-        return TerminalModeController.rememberedDecModeBit(mode);
+    public static int rememberedDecModeBit(int mode) {
+        return TerminalModes.rememberedDecModeBit(mode);
     }
 
     /** An array of tab stops. mTabStop[i] is true if there is a tab stop set for column i. */
-    boolean[] mTabStop;
+    public boolean[] mTabStop;
 
     /**
      * Top margin of screen for scrolling ranges from 0 to mRows-2. Bottom margin ranges from mTopMargin + 2 to mRows
      * (Defines the first row after the scrolling region). Left/right margin in [0, mColumns].
      */
-    int mTopMargin, mBottomMargin, mLeftMargin, mRightMargin;
+    public int mTopMargin, mBottomMargin, mLeftMargin, mRightMargin;
 
     /**
      * If the next character to be emitted will be automatically wrapped to the next line. Used to disambiguate the case
@@ -501,7 +513,7 @@ public final class TerminalEmulator {
      * output in the last column, the cursor not moving but this flag will be set. When outputting another character
      * this will move to the next line.
      */
-    boolean mAboutToAutoWrap;
+    public boolean mAboutToAutoWrap;
 
     /**
      * If the cursor blinking is enabled. It requires cursor itself to be enabled, which is controlled
@@ -513,10 +525,10 @@ public final class TerminalEmulator {
      * If currently cursor should be in a visible state or not if {@link #mCursorBlinkingEnabled}
      * is {@code true}.
      */
-    boolean mCursorBlinkState;
+    public boolean mCursorBlinkState;
 
     /** Blink mode requested by DECSCUSR, null when the app has not requested one. */
-    Boolean mCursorBlinkRequested;
+    public Boolean mCursorBlinkRequested;
 
     /** Set when an application chose the cursor style, so a new client must not reset it. */
     boolean mCursorStyleRequested;
@@ -529,19 +541,19 @@ public final class TerminalEmulator {
      *
      * @see TextStyle
      */
-    int mForeColor, mBackColor, mUnderlineColor;
+    public int mForeColor, mBackColor, mUnderlineColor;
 
     /** The SGR 4 underline style: 0 for none, 1 for single and 2-5 for the other kitty underline styles. */
-    int mUnderlineStyle;
+    public int mUnderlineStyle;
 
     /** Current {@link TextStyle} effect. */
-    int mEffect;
+    public int mEffect;
 
     /**
      * The number of scrolled lines since last calling {@link #clearScrollCounter()}. Used for moving selection up along
      * with the scrolling text.
      */
-    int mScrollCounter = 0;
+    public int mScrollCounter = 0;
 
     /** The cached value for this emulator for `TerminalView.mTopRow` as sessions/emulators may be switched.*/
     int mTopRow;
@@ -549,37 +561,37 @@ public final class TerminalEmulator {
     /** If automatic scrolling of terminal is disabled */
     boolean mAutoScrollDisabled;
 
-    int mLastEmittedCodePoint = -1;
+    public int mLastEmittedCodePoint = -1;
 
     final TerminalParser mParser;
-    final DeviceReportService mDeviceReportService = new DeviceReportService();
-    final OscColorFeature mOscColorFeature = new OscColorFeature();
-    final OscColorFeature.ErrorSink mOscColorErrorSink = new OscColorFeature.ErrorSink() {
+    public final DeviceReports mDeviceReportService = new DeviceReports();
+    public final OscColorHandler mOscColorFeature = new OscColorHandler();
+    public final OscColorHandler.ErrorSink mOscColorErrorSink = new OscColorHandler.ErrorSink() {
         @Override public void onUnknownColorSequence() { unknownSequence('4'); }
     };
 
     public final TerminalColors mColors = new TerminalColors();
 
-    static final String LOG_TAG = "TerminalEmulator";
+    public static final String LOG_TAG = "TerminalEmulator";
 
     /** The VT conformance level from DECSCL as 61 to 65. The default is the highest level, like xterm. */
-    int mConformanceLevel = 65;
+    public int mConformanceLevel = 65;
 
     /** True if the conformance level is VT level {@code vtLevel} or higher, the levels are 1 to 5. */
-    boolean isConformanceLevelAtLeast(int vtLevel) {
+    public boolean isConformanceLevelAtLeast(int vtLevel) {
         return mModeController.isConformanceLevelAtLeast(vtLevel);
     }
 
-    boolean isDecsetInternalBitSet(int bit) {
+    public boolean isDecsetInternalBitSet(int bit) {
         return mModeController.isDecsetInternalBitSet(bit);
     }
 
-    void setDecsetinternalBit(int internalBit, boolean set) {
+    public void setDecsetinternalBit(int internalBit, boolean set) {
         mModeController.setDecsetinternalBit(internalBit, set);
     }
 
-    static int mapDecSetBitToInternalBit(int decsetBit) {
-        return TerminalModeController.mapDecSetBitToInternalBit(decsetBit);
+    public static int mapDecSetBitToInternalBit(int decsetBit) {
+        return TerminalModes.mapDecSetBitToInternalBit(decsetBit);
     }
 
     public TerminalEmulator(TerminalOutput session, int columns, int rows, int cellWidthPixels, int cellHeightPixels, Integer transcriptRows, TerminalSessionClient client) {
@@ -664,14 +676,14 @@ public final class TerminalEmulator {
     }
 
     /** Sets DECSET 2027 for both screens, the rows that were written before follow it. */
-    void setGraphemeClusters(boolean graphemeClusters) {
+    public void setGraphemeClusters(boolean graphemeClusters) {
         mGraphemeClusters = graphemeClusters;
         mMainBuffer.setGraphemeClusters(graphemeClusters);
         mAltBuffer.setGraphemeClusters(graphemeClusters);
     }
 
     /** Switches the terminal to the columns of a column mode and tells the client about the new size. */
-    void setColumnMode(int columnMode) {
+    public void setColumnMode(int columnMode) {
         if (mColumnMode == columnMode) return;
         mColumnMode = columnMode;
         resizeTo(effectiveColumns(mViewColumns), mRows);
@@ -706,7 +718,7 @@ public final class TerminalEmulator {
         mScreenController.resizeTo(columns, rows);
     }
 
-    void resizeScreen() {
+    public void resizeScreen() {
         mScreenController.resizeScreen();
     }
 
@@ -820,7 +832,7 @@ public final class TerminalEmulator {
         return isDecsetInternalBitSet(DECSET_BIT_MOUSE_TRACKING_PRESS_RELEASE) || isDecsetInternalBitSet(DECSET_BIT_MOUSE_TRACKING_BUTTON_EVENT);
     }
 
-    void setDefaultTabStops() {
+    public void setDefaultTabStops() {
         mScreenController.setDefaultTabStops();
     }
 
@@ -1275,25 +1287,25 @@ public final class TerminalEmulator {
 
 
 
-    void startIfSixelDcs() {
+    public void startIfSixelDcs() {
         mDcsHandler.startIfSixelDcs();
     }
 
-    static boolean isSixelBackgroundTransparent(int p2) {
+    public static boolean isSixelBackgroundTransparent(int p2) {
         return p2 < 0 || p2 == 1;
     }
 
-    int[] getSixelDcsSetupArgs(String dcs, int index) {
+    public int[] getSixelDcsSetupArgs(String dcs, int index) {
         return mDcsHandler.getSixelDcsSetupArgs(dcs, index);
     }
 
-    boolean processSixelDcs(String dcs) {
+    public boolean processSixelDcs(String dcs) {
         return mDcsHandler.processSixelDcs(dcs);
     }
 
 
 
-    int nextTabStop(int numTabs) {
+    public int nextTabStop(int numTabs) {
         return mScreenController.nextTabStop(numTabs);
     }
 
@@ -1324,7 +1336,7 @@ public final class TerminalEmulator {
      * The state of a DEC private mode as DECRQM reports it: 1 is set, 2 is reset, 3 is permanently set,
      * 4 is permanently reset and 0 is not recognized.
      */
-    int decPrivateModeValue(int mode) {
+    public int decPrivateModeValue(int mode) {
         return mModeController.decPrivateModeValue(mode);
     }
 
@@ -1340,11 +1352,11 @@ public final class TerminalEmulator {
         mEscDispatcher.startEscapeSequence();
     }
 
-    void doLinefeed() {
+    public void doLinefeed() {
         mScreenController.doLinefeed();
     }
 
-    void continueSequence(int state) {
+    public void continueSequence(int state) {
         mEscDispatcher.continueSequence(state);
     }
 
@@ -1358,12 +1370,12 @@ public final class TerminalEmulator {
     }
 
     /** DECSC save cursor - http://www.vt100.net/docs/vt510-rm/DECSC . See {@link #restoreCursor()}. */
-    void saveCursor() {
+    public void saveCursor() {
         mEscDispatcher.saveCursor();
     }
 
     /** DECRS restore cursor - http://www.vt100.net/docs/vt510-rm/DECRC. See {@link #saveCursor()}. */
-    void restoreCursor() {
+    public void restoreCursor() {
         mEscDispatcher.restoreCursor();
     }
 
@@ -1373,7 +1385,7 @@ public final class TerminalEmulator {
     }
 
     /** Select Graphic Rendition (SGR) - see http://en.wikipedia.org/wiki/ANSI_escape_code#graphics. */
-    void selectGraphicRendition() {
+    public void selectGraphicRendition() {
         mSgrFeature.selectGraphicRendition();
     }
 
@@ -1427,7 +1439,7 @@ public final class TerminalEmulator {
     /**
      * Set {@link #ESC_OSC} type variables.
      */
-    void setOscTypeVariables() {
+    public void setOscTypeVariables() {
         mOscHandler.setOscTypeVariables();
     }
 
@@ -1445,11 +1457,11 @@ public final class TerminalEmulator {
      *
      * The `bellOrStringTerminator` defines whether `OSC` command terminated with a `BEL` or `ST`.
      */
-    void doOsc(String bellOrStringTerminator) {
+    public void doOsc(String bellOrStringTerminator) {
         mOscHandler.doOsc(bellOrStringTerminator);
     }
 
-    void blockClear(int sx, int sy, int w) {
+    public void blockClear(int sx, int sy, int w) {
         mScreenController.blockClear(sx, sy, w);
     }
 
@@ -1458,30 +1470,30 @@ public final class TerminalEmulator {
      * either kind of protection, while ED, EL and ECH only keep the cells with ISO protection. DECSCA protection is
      * only for the selective erases.
      */
-    boolean isCellProtectedFromErase(int row, int col, boolean selectiveErase) {
+    public boolean isCellProtectedFromErase(int row, int col, boolean selectiveErase) {
         return mScreenController.isCellProtectedFromErase(row, col, selectiveErase);
     }
 
     /** Erases like {@link #blockClear(int, int, int, int)} for ED, EL and ECH, the cells with ISO protection stay. */
-    void eraseBlock(int sx, int sy, int w, int h) {
+    public void eraseBlock(int sx, int sy, int w, int h) {
         mScreenController.eraseBlock(sx, sy, w, h);
     }
 
-    void blockClear(int sx, int sy, int w, int h) {
+    public void blockClear(int sx, int sy, int w, int h) {
         mScreenController.blockClear(sx, sy, w, h);
     }
 
-    long getStyle() {
+    public long getStyle() {
         return mSgrFeature.getStyle();
     }
 
     /** The color of the underline of the text that is written now as opaque ARGB, or 0 for the foreground color. */
-    int currentUnderlineColor() {
+    public int currentUnderlineColor() {
         return mSgrFeature.currentUnderlineColor();
     }
 
     /** "CSI P_m h" for set or "CSI P_m l" for reset ANSI mode. */
-    void doSetMode(boolean newValue) {
+    public void doSetMode(boolean newValue) {
         mModeController.doSetMode(newValue);
     }
 
@@ -1489,11 +1501,11 @@ public final class TerminalEmulator {
      * NOTE: The parameters of this function respect the {@link #DECSET_BIT_ORIGIN_MODE}. Use
      * {@link #setCursorRowCol(int, int)} for absolute pos.
      */
-    void setCursorPosition(int x, int y) {
+    public void setCursorPosition(int x, int y) {
         mScreenController.setCursorPosition(x, y);
     }
 
-    void scrollDownOneLine() {
+    public void scrollDownOneLine() {
         mScreenController.scrollDownOneLine();
     }
 
@@ -1516,31 +1528,31 @@ public final class TerminalEmulator {
      * <a href="https://vt100.net/docs/vt510-rm/chapter4.html#S4.3.3">VT510 Video Terminal Programmer Information: Control Sequences</a>
      * <a href="https://github.com/alacritty/vte/issues/22">alacritty/vte: Implement colon separated CSI parameters</a>
      * */
-    void parseArg(int b) {
+    public void parseArg(int b) {
         mCsiDispatcher.parseArg(b);
     }
 
-    int getArg0(int defaultValue) {
+    public int getArg0(int defaultValue) {
         return mCsiDispatcher.getArg0(defaultValue);
     }
 
-    int getArg1(int defaultValue) {
+    public int getArg1(int defaultValue) {
         return mCsiDispatcher.getArg1(defaultValue);
     }
 
-    int getArg(int index, int defaultValue, boolean treatZeroAsDefault) {
+    public int getArg(int index, int defaultValue, boolean treatZeroAsDefault) {
         return mCsiDispatcher.getArg(index, defaultValue, treatZeroAsDefault);
     }
 
 
 
     /** Collect code point in {@link #mTerminalControlArgs}. */
-    boolean collectTerminalControlArgs(int b) {
+    public boolean collectTerminalControlArgs(int b) {
         return mCsiDispatcher.collectTerminalControlArgs(b);
     }
 
     /** Clear {@link #mTerminalControlArgs}. */
-    void clearTerminalControlArgs() {
+    public void clearTerminalControlArgs() {
         mCsiDispatcher.clearTerminalControlArgs();
     }
 
@@ -1562,7 +1574,7 @@ public final class TerminalEmulator {
      *
      * @param capacity The new capacity.
      */
-    void ensureTerminalControlArgsCapacity(int capacity) {
+    public void ensureTerminalControlArgsCapacity(int capacity) {
         mCsiDispatcher.ensureTerminalControlArgsCapacity(capacity);
     }
 
@@ -1571,7 +1583,7 @@ public final class TerminalEmulator {
      *
      * @param length The new max length.
      */
-    void setTerminalControlArgsMaxLength(int length) {
+    public void setTerminalControlArgsMaxLength(int length) {
         mCsiDispatcher.setTerminalControlArgsMaxLength(length);
     }
 
@@ -1579,27 +1591,27 @@ public final class TerminalEmulator {
 
 
 
-    void unimplementedSequence(int b) {
+    public void unimplementedSequence(int b) {
         mCsiDispatcher.unimplementedSequence(b);
     }
 
-    void unknownSequence(int b) {
+    public void unknownSequence(int b) {
         mCsiDispatcher.unknownSequence(b);
     }
 
-    void unknownParameter(int parameter) {
+    public void unknownParameter(int parameter) {
         mCsiDispatcher.unknownParameter(parameter);
     }
 
-    void logError(String errorType) {
+    public void logError(String errorType) {
         mCsiDispatcher.logError(errorType);
     }
 
-    void finishSequenceAndLogError(String error) {
+    public void finishSequenceAndLogError(String error) {
         mCsiDispatcher.finishSequenceAndLogError(error);
     }
 
-    void finishSequence() {
+    public void finishSequence() {
         mCsiDispatcher.finishSequence();
     }
 
@@ -1608,7 +1620,7 @@ public final class TerminalEmulator {
      *
      * @param codePoint The code point of the character to display
      */
-    void emitCodePoint(int codePoint) {
+    public void emitCodePoint(int codePoint) {
         mLocalEchoController.emitCodePoint(codePoint);
     }
 
@@ -1621,16 +1633,16 @@ public final class TerminalEmulator {
         mLocalEchoController.appendLocalEcho(text);
     }
 
-    boolean wideDisplayCharacterStartingAt(int row, int column) {
+    public boolean wideDisplayCharacterStartingAt(int row, int column) {
         return mLocalEchoController.wideDisplayCharacterStartingAt(row, column);
     }
 
-    void eraseLastLocalEchoCharacter() {
+    public void eraseLastLocalEchoCharacter() {
         mLocalEchoController.eraseLastLocalEchoCharacter();
     }
 
     /** Draws an already decoded and character set translated code point at the cursor. */
-    void writeCodePointToScreen(int codePoint) {
+    public void writeCodePointToScreen(int codePoint) {
         mLocalEchoController.writeCodePointToScreen(codePoint);
     }
 
@@ -1646,22 +1658,22 @@ public final class TerminalEmulator {
      * Moves to the next tab stop. In the more fix mode of xterm, DECSET 41, a tab that follows text up to the right
      * edge first wraps to the next line. Curses depends on it when it draws to the end of a row and then tabs.
      */
-    void tabToNextStop() {
+    public void tabToNextStop() {
         mScreenController.tabToNextStop();
     }
 
     /** Go to the left margin, or to the screen edge when left of the margin and origin mode is off. */
-    void carriageReturn() {
+    public void carriageReturn() {
         mScreenController.carriageReturn();
     }
 
     /** Rows above the origin, which is not zero only in origin mode. */
-    int originRowOffset() {
+    public int originRowOffset() {
         return mScreenController.originRowOffset();
     }
 
     /** Columns left of the origin, which is not zero only in origin mode. */
-    int originColOffset() {
+    public int originColOffset() {
         return mScreenController.originColOffset();
     }
 
@@ -1678,25 +1690,25 @@ public final class TerminalEmulator {
      * Reverse wrap-around needs autowrap. Mode 45 wraps only to lines that were wrapped,
      * mode 1045 wraps to any line, and from the top margin to the bottom margin.
      */
-    void cursorBack(int n) {
+    public void cursorBack(int n) {
         mScreenController.cursorBack(n);
     }
 
-    void setCursorRow(int row) {
+    public void setCursorRow(int row) {
         mScreenController.setCursorRow(row);
     }
 
-    void setCursorCol(int col) {
+    public void setCursorCol(int col) {
         mScreenController.setCursorCol(col);
     }
 
     /** Set the cursor mode, but limit it to margins if {@link #DECSET_BIT_ORIGIN_MODE} is enabled. */
-    void setCursorColRespectingOriginMode(int col) {
+    public void setCursorColRespectingOriginMode(int col) {
         mScreenController.setCursorColRespectingOriginMode(col);
     }
 
     /** TODO: Better name, distinguished from {@link #setCursorPosition(int, int)} by not regarding origin mode. */
-    void setCursorRowCol(int row, int col) {
+    public void setCursorRowCol(int row, int col) {
         mScreenController.setCursorRowCol(row, col);
     }
 
@@ -1798,7 +1810,7 @@ public final class TerminalEmulator {
     }
 
     /** Change the terminal session's title. */
-    void setTitle(String newTitle) {
+    public void setTitle(String newTitle) {
         String oldTitle = mTitle;
         mTitle = newTitle;
         if (!Objects.equals(oldTitle, newTitle)) {

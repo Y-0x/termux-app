@@ -4,6 +4,7 @@ import java.lang.reflect.Field;
 import java.util.HashMap;
 import java.util.Map;
 
+import com.termux.terminal.graphics.TerminalBitmap;
 public class TerminalBitmapBufferTest extends TerminalTestCase {
 
     @SuppressWarnings("unchecked")

@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
+import com.termux.terminal.unicode.WcWidth;
 public abstract class TerminalTestCase extends TestCase {
 
     public static final int INITIAL_CELL_WIDTH_PIXELS = 13;

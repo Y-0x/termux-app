@@ -1,4 +1,4 @@
-package com.termux.terminal.parser;
+package com.termux.terminal.control;
 
 import com.termux.terminal.TerminalEmulator;
 

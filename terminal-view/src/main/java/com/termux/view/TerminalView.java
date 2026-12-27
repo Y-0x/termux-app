@@ -45,6 +45,7 @@ import com.termux.terminal.TerminalRow;
 import com.termux.terminal.TerminalSession;
 import com.termux.view.textselection.TextSelectionCursorController;
 
+import com.termux.terminal.TerminalSessionClient;
 /** View displaying and interacting with a {@link TerminalSession}. */
 public final class TerminalView extends View {
 

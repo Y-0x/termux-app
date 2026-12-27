@@ -1,4 +1,4 @@
-package com.termux.terminal;
+package com.termux.terminal.screen;
 
 import android.util.Base64;
 import java.nio.charset.StandardCharsets;
@@ -8,24 +8,27 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Stack;
 
+import com.termux.terminal.TerminalEmulator;
+import com.termux.terminal.TerminalRow;
+import com.termux.terminal.TextStyle;
 /** Extracted terminal feature: screen. */
-public final class ScreenController {
+public final class ScreenOperations {
 
     static final String LOG_TAG = "TerminalScreen";
     static final String CAP_TAG = "screen";
     private final TerminalEmulator host;
 
-    public ScreenController(TerminalEmulator host) { this.host = host; }
+    public ScreenOperations(TerminalEmulator host) { this.host = host; }
 
 
-    int getTerminalTranscriptRows(Integer transcriptRows) {
+    public int getTerminalTranscriptRows(Integer transcriptRows) {
         if (transcriptRows == null || transcriptRows < TerminalEmulator.TERMINAL_TRANSCRIPT_ROWS_MIN || transcriptRows > TerminalEmulator.TERMINAL_TRANSCRIPT_ROWS_MAX)
             return TerminalEmulator.DEFAULT_TERMINAL_TRANSCRIPT_ROWS;
         else
             return transcriptRows;
     }
 
-    void resizeTo(int columns, int rows) {
+    public void resizeTo(int columns, int rows) {
         if (host.mRows == rows && host.mColumns == columns) {
             return;
         } else if (columns < 2 || rows < 2) {
@@ -52,7 +55,7 @@ public final class ScreenController {
         host.resizeScreen();
     }
 
-    void resizeScreen() {
+    public void resizeScreen() {
         final int[] cursor = {host.mCursorCol, host.mCursorRow};
         int newTotalRows = (host.mScreen == host.mAltBuffer) ? host.mRows : host.mMainBuffer.mTotalRows;
         host.mScreen.resize(host.mColumns, host.mRows, newTotalRows, cursor, host.getStyle(), host.isAlternateBufferActive());
@@ -60,18 +63,18 @@ public final class ScreenController {
         host.mCursorRow = cursor[1];
     }
 
-    void setDefaultTabStops() {
+    public void setDefaultTabStops() {
         for (int i = 0; i < host.mColumns; i++)
             host.mTabStop[i] = (i & 7) == 0 && i != 0;
     }
 
-    int nextTabStop(int numTabs) {
+    public int nextTabStop(int numTabs) {
         for (int i = host.mCursorCol + 1; i < host.mColumns; i++)
             if (host.mTabStop[i] && --numTabs == 0) return Math.min(i, host.mRightMargin - 1);
         return host.mRightMargin - 1;
     }
 
-    void doLinefeed() {
+    public void doLinefeed() {
         boolean belowScrollingRegion = host.mCursorRow >= host.mBottomMargin;
         int newCursorRow = host.mCursorRow + 1;
         if (belowScrollingRegion) {
@@ -88,17 +91,17 @@ public final class ScreenController {
         }
     }
 
-    void blockClear(int sx, int sy, int w) {
+    public void blockClear(int sx, int sy, int w) {
         host.blockClear(sx, sy, w, 1);
     }
 
-    boolean isCellProtectedFromErase(int row, int col, boolean selectiveErase) {
+    public boolean isCellProtectedFromErase(int row, int col, boolean selectiveErase) {
         if (host.mProtectedMode == TerminalEmulator.PROTECTED_MODE_OFF) return false;
         if (!selectiveErase && host.mProtectedMode != TerminalEmulator.PROTECTED_MODE_ISO) return false;
         return (TextStyle.decodeEffect(host.mScreen.getStyleAt(row, col)) & TextStyle.CHARACTER_ATTRIBUTE_PROTECTED) != 0;
     }
 
-    void eraseBlock(int sx, int sy, int w, int h) {
+    public void eraseBlock(int sx, int sy, int w, int h) {
         if (host.mProtectedMode != TerminalEmulator.PROTECTED_MODE_ISO) {
             host.blockClear(sx, sy, w, h);
             return;
@@ -111,11 +114,11 @@ public final class ScreenController {
         }
     }
 
-    void blockClear(int sx, int sy, int w, int h) {
+    public void blockClear(int sx, int sy, int w, int h) {
         host.mScreen.blockSet(sx, sy, w, h, ' ', host.getStyle());
     }
 
-    void setCursorPosition(int x, int y) {
+    public void setCursorPosition(int x, int y) {
         boolean originMode = host.isDecsetInternalBitSet(TerminalEmulator.DECSET_BIT_ORIGIN_MODE);
         int effectiveTopMargin = originMode ? host.mTopMargin : 0;
         int effectiveBottomMargin = originMode ? host.mBottomMargin : host.mRows;
@@ -126,7 +129,7 @@ public final class ScreenController {
         host.setCursorRowCol(newRow, newCol);
     }
 
-    void scrollDownOneLine() {
+    public void scrollDownOneLine() {
         host.mScrollCounter++;
         long currentStyle = host.getStyle();
         if (host.mLeftMargin != 0 || host.mRightMargin != host.mColumns) {
@@ -139,7 +142,7 @@ public final class ScreenController {
         }
     }
 
-    void backspace() {
+    public void backspace() {
         if (host.isDecsetInternalBitSet(TerminalEmulator.DECSET_BIT_REVERSE_WRAP) || host.isDecsetInternalBitSet(TerminalEmulator.DECSET_BIT_REVERSE_WRAP_EXTENDED)) {
             host.cursorBack(1);
             return;
@@ -155,7 +158,7 @@ public final class ScreenController {
         if (host.mCursorCol > 0) host.setCursorCol(host.mCursorCol - 1);
     }
 
-    void tabToNextStop() {
+    public void tabToNextStop() {
         boolean moreFix = (host.mRememberedDecModes & TerminalEmulator.rememberedDecModeBit(41)) != 0;
         if (moreFix && host.mAboutToAutoWrap && host.isDecsetInternalBitSet(TerminalEmulator.DECSET_BIT_AUTOWRAP)) {
             host.doLinefeed();
@@ -165,20 +168,20 @@ public final class ScreenController {
         host.mCursorCol = host.nextTabStop(1);
     }
 
-    void carriageReturn() {
+    public void carriageReturn() {
         boolean originMode = host.isDecsetInternalBitSet(TerminalEmulator.DECSET_BIT_ORIGIN_MODE);
         host.setCursorCol(originMode || host.mCursorCol >= host.mLeftMargin ? host.mLeftMargin : 0);
     }
 
-    int originRowOffset() {
+    public int originRowOffset() {
         return host.isDecsetInternalBitSet(TerminalEmulator.DECSET_BIT_ORIGIN_MODE) ? host.mTopMargin : 0;
     }
 
-    int originColOffset() {
+    public int originColOffset() {
         return host.isDecsetInternalBitSet(TerminalEmulator.DECSET_BIT_ORIGIN_MODE) ? host.mLeftMargin : 0;
     }
 
-    int sumOfCellsInRect(int top, int left, int bottom, int right) {
+    public int sumOfCellsInRect(int top, int left, int bottom, int right) {
         int sum = 0;
         for (int row = top; row < bottom; row++) {
             TerminalRow line = host.mScreen.allocateFullLineIfNecessary(host.mScreen.externalToInternalRow(row));
@@ -195,7 +198,7 @@ public final class ScreenController {
         return sum;
     }
 
-    void cursorBack(int n) {
+    public void cursorBack(int n) {
         boolean autoWrap = host.isDecsetInternalBitSet(TerminalEmulator.DECSET_BIT_AUTOWRAP);
         boolean rev = autoWrap && host.isDecsetInternalBitSet(TerminalEmulator.DECSET_BIT_REVERSE_WRAP);
         boolean rev2 = autoWrap && host.isDecsetInternalBitSet(TerminalEmulator.DECSET_BIT_REVERSE_WRAP_EXTENDED);
@@ -253,21 +256,21 @@ public final class ScreenController {
         host.setCursorRowCol(row, col);
     }
 
-    void setCursorRow(int row) {
+    public void setCursorRow(int row) {
         host.mCursorRow = row;
         host.mAboutToAutoWrap = false;
     }
 
-    void setCursorCol(int col) {
+    public void setCursorCol(int col) {
         host.mCursorCol = col;
         host.mAboutToAutoWrap = false;
     }
 
-    void setCursorColRespectingOriginMode(int col) {
+    public void setCursorColRespectingOriginMode(int col) {
         host.setCursorPosition(col, host.mCursorRow);
     }
 
-    void setCursorRowCol(int row, int col) {
+    public void setCursorRowCol(int row, int col) {
         host.mCursorRow = Math.max(0, Math.min(row, host.mRows - 1));
         host.mCursorCol = Math.max(0, Math.min(col, host.mColumns - 1));
         host.mAboutToAutoWrap = false;

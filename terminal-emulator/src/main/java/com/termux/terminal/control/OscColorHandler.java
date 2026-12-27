@@ -1,4 +1,4 @@
-package com.termux.terminal.protocol;
+package com.termux.terminal.control;
 
 import com.termux.terminal.TerminalColors;
 import com.termux.terminal.TerminalOutput;
@@ -6,7 +6,7 @@ import com.termux.terminal.TerminalOutput;
 import java.util.Locale;
 
 /** Handles OSC 4 and OSC 5 palette queries and updates. */
-public final class OscColorFeature {
+public final class OscColorHandler {
 
     public static final String LOG_TAG = "TerminalOscColors";
     public static final String CAP_TAG = "protocol.osc.colors";

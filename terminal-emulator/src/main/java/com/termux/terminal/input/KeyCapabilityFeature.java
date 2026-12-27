@@ -1,5 +1,7 @@
 package com.termux.terminal.input;
 
+
+import com.termux.terminal.KeyHandler;
 /** Capability metadata for the key capabilities implemented by KeyHandler. */
 public final class KeyCapabilityFeature {
 

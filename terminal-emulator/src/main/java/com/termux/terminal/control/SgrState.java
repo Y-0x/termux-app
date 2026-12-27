@@ -1,4 +1,4 @@
-package com.termux.terminal.attributes;
+package com.termux.terminal.control;
 
 import com.termux.terminal.TextStyle;
 

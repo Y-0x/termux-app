@@ -5,6 +5,7 @@ import junit.framework.TestCase;
 import java.util.Arrays;
 import java.util.Random;
 
+import com.termux.terminal.unicode.WcWidth;
 public class TerminalRowTest extends TestCase {
 
 	/** The properties of these code points are validated in {@link #testStaticConstants()}. */

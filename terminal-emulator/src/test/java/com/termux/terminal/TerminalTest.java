@@ -2,6 +2,7 @@ package com.termux.terminal;
 
 import java.io.UnsupportedEncodingException;
 
+import com.termux.terminal.unicode.WcWidth;
 public class TerminalTest extends TerminalTestCase {
 
 	public void testCursorPositioning() throws Exception {

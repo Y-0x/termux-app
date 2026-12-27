@@ -1,7 +1,10 @@
-package com.termux.terminal;
+package com.termux.terminal.graphics;
 
 import android.graphics.Bitmap;
 
+import com.termux.terminal.TerminalEmulator;
+import com.termux.terminal.TerminalSessionClient;
+import com.termux.terminal.Logger;
 /**
  * A terminal sixel received via `DCS q s..s ST` or `DCS P1; P2; P3; q s..s ST`.
  *
@@ -264,13 +267,13 @@ public class TerminalSixel {
     }
 
     /** Convert a sixel percentage (0-100) to an 8-bit color component with rounding. */
-    static int percentToByte(int value) {
+    public static int percentToByte(int value) {
         int clamped = Math.max(0, Math.min(100, value));
         return (clamped * 255 + 50) / 100;
     }
 
     /** Convert sixel HLS values (hue 0-360, lightness 0-100, saturation 0-100) to ARGB. */
-    static int hlsToRgb(int h, int l, int s) {
+    public static int hlsToRgb(int h, int l, int s) {
         double hue = ((h % 360) + 360) % 360;
         double lightness = Math.max(0, Math.min(100, l)) / 100.0;
         double saturation = Math.max(0, Math.min(100, s)) / 100.0;

@@ -1,5 +1,7 @@
 package com.termux.terminal;
 
+
+import com.termux.terminal.graphics.TerminalBitmap;
 public class TerminalBitmapScaleTest extends TerminalTestCase {
 
     public void testInSampleSizeKeepsOversamplingForQuality() {

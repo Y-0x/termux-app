@@ -5,7 +5,7 @@ import android.graphics.Typeface;
 import com.termux.terminal.TerminalBuffer;
 import com.termux.terminal.TerminalRow;
 import com.termux.terminal.TextStyle;
-import com.termux.terminal.WcWidth;
+import com.termux.terminal.unicode.WcWidth;
 
 import java.text.Bidi;
 import java.util.Arrays;

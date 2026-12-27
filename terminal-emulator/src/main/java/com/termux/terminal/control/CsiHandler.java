@@ -1,4 +1,4 @@
-package com.termux.terminal;
+package com.termux.terminal.control;
 
 import android.util.Base64;
 import java.nio.charset.StandardCharsets;
@@ -8,17 +8,19 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Stack;
 
+import com.termux.terminal.TerminalEmulator;
+import com.termux.terminal.Logger;
 /** Extracted terminal feature: protocol.csi. */
-public final class CsiDispatcher {
+public final class CsiHandler {
 
     static final String LOG_TAG = "TerminalCsi";
     static final String CAP_TAG = "protocol.csi";
     private final TerminalEmulator host;
 
-    public CsiDispatcher(TerminalEmulator host) { this.host = host; }
+    public CsiHandler(TerminalEmulator host) { this.host = host; }
 
 
-    void doCsiUnsupportedParameterOrIntermediateByte(int b) {
+    public void doCsiUnsupportedParameterOrIntermediateByte(int b) {
         if (host.mEscapeState == TerminalEmulator.ESC_CSI_UNSUPPORTED_PARAMETER_BYTE && b >= 0x30 && b <= 0x3F) {
             // Supported `0–9:;>?` or unsupported `<=` parameter byte after an
             // initial unsupported parameter byte in `host.doCsi()`, or a sequential parameter byte.
@@ -35,7 +37,7 @@ public final class CsiDispatcher {
         }
     }
 
-    void doCsiQuestionMark(int b) {
+    public void doCsiQuestionMark(int b) {
         switch (b) {
             case 'J': // Selective erase in display (DECSED) - http://www.vt100.net/docs/vt510-rm/DECSED.
             case 'K': // Selective erase in line (DECSEL) - http://vt100.net/docs/vt510-rm/DECSEL.
@@ -148,7 +150,7 @@ public final class CsiDispatcher {
         }
     }
 
-    void doCsiBiggerThan(int b) {
+    public void doCsiBiggerThan(int b) {
         switch (b) {
             case 'c': // "${CSI}>c" or "${CSI}>c". Secondary Device Attributes (DA2).
                 // Originally this was used for the terminal to respond with "identification code, firmware version level,
@@ -228,7 +230,7 @@ public final class CsiDispatcher {
         }
     }
 
-    void doCsi(int b) {
+    public void doCsi(int b) {
         switch (b) {
             case '!':
                 host.continueSequence(TerminalEmulator.ESC_CSI_EXCLAMATION);
@@ -582,7 +584,7 @@ public final class CsiDispatcher {
         }
     }
 
-    void parseArg(int b) {
+    public void parseArg(int b) {
         if (b >= '0' && b <= '9') {
             if (host.mArgIndex < host.mArgs.length) {
                 int oldValue = host.mArgs[host.mArgIndex];
@@ -613,15 +615,15 @@ public final class CsiDispatcher {
         }
     }
 
-    int getArg0(int defaultValue) {
+    public int getArg0(int defaultValue) {
         return host.getArg(0, defaultValue, true);
     }
 
-    int getArg1(int defaultValue) {
+    public int getArg1(int defaultValue) {
         return host.getArg(1, defaultValue, true);
     }
 
-    int getArg(int index, int defaultValue, boolean treatZeroAsDefault) {
+    public int getArg(int index, int defaultValue, boolean treatZeroAsDefault) {
         int result = host.mArgs[index];
         if (result < 0 || (result == 0 && treatZeroAsDefault)) {
             result = defaultValue;
@@ -629,7 +631,7 @@ public final class CsiDispatcher {
         return result;
     }
 
-    boolean collectTerminalControlArgs(int b) {
+    public boolean collectTerminalControlArgs(int b) {
         // FIXME: Use `Logger.logErrorDebug()` and elsewhere in terminal code when support is added
         //  to prevent logging potentially private data to logcat unless user has increased log level.
         if (host.mTerminalControlArgs.length() < host.mTerminalControlArgsMaxLength) {
@@ -657,7 +659,7 @@ public final class CsiDispatcher {
         return false;
     }
 
-    void clearTerminalControlArgs() {
+    public void clearTerminalControlArgs() {
         host.mTerminalControlArgsMaxLength = TerminalEmulator.TERMINAL_CONTROL_ARGS__DEFAULT_MAX_LENGTH;
 
         if (host.mTerminalControlArgs.capacity() <= TerminalEmulator.TERMINAL_CONTROL_ARGS__INITIAL_CAPACITY) {
@@ -676,32 +678,32 @@ public final class CsiDispatcher {
         }
     }
 
-    void ensureTerminalControlArgsCapacity(int capacity) {
+    public void ensureTerminalControlArgsCapacity(int capacity) {
         host.mTerminalControlArgs.ensureCapacity(capacity);
     }
 
-    void setTerminalControlArgsMaxLength(int length) {
+    public void setTerminalControlArgsMaxLength(int length) {
         if (length > 0) {
             host.mTerminalControlArgsMaxLength = length;
         }
     }
 
-    void unimplementedSequence(int b) {
+    public void unimplementedSequence(int b) {
         host.logError("Unimplemented sequence char '" + (char) b + "' (U+" + String.format("%04x", b) + ")");
         host.finishSequence();
     }
 
-    void unknownSequence(int b) {
+    public void unknownSequence(int b) {
         host.logError("Unknown sequence char '" + (char) b + "' (numeric value=" + b + ")");
         host.finishSequence();
     }
 
-    void unknownParameter(int parameter) {
+    public void unknownParameter(int parameter) {
         host.logError("Unknown parameter: " + parameter);
         host.finishSequence();
     }
 
-    void logError(String errorType) {
+    public void logError(String errorType) {
         if (TerminalEmulator.LOG_ESCAPE_SEQUENCES) {
             StringBuilder buf = new StringBuilder();
             buf.append(errorType);
@@ -726,12 +728,12 @@ public final class CsiDispatcher {
         }
     }
 
-    void finishSequenceAndLogError(String error) {
+    public void finishSequenceAndLogError(String error) {
         if (TerminalEmulator.LOG_ESCAPE_SEQUENCES) Logger.logWarn(host.mClient, TerminalEmulator.LOG_TAG, error);
         host.finishSequence();
     }
 
-    void finishSequence() {
+    public void finishSequence() {
         host.mEscapeState = TerminalEmulator.ESC_NONE;
     }
 

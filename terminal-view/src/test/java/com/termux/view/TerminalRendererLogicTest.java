@@ -23,6 +23,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import com.termux.terminal.ByteQueue;
 /**
  * Tests {@link TerminalRenderer} scaling caps, slot alignment, space/wide-char handling,
  * unbroken cursive shaping across style/cursor/selection boundaries, Sixel flush order, and throughput.

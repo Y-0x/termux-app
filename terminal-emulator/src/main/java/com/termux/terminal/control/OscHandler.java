@@ -1,4 +1,4 @@
-package com.termux.terminal;
+package com.termux.terminal.control;
 
 import android.util.Base64;
 import java.nio.charset.StandardCharsets;
@@ -7,8 +7,13 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Stack;
-import com.termux.terminal.protocol.OscColorFeature;
+import com.termux.terminal.control.OscColorHandler;
 
+import com.termux.terminal.TerminalEmulator;
+import com.termux.terminal.TextStyle;
+import com.termux.terminal.Logger;
+import com.termux.terminal.graphics.ITermImage;
+import com.termux.terminal.graphics.TerminalBitmap;
 /** Extracted terminal feature: protocol.osc. */
 public final class OscHandler {
 
@@ -19,7 +24,7 @@ public final class OscHandler {
     public OscHandler(TerminalEmulator host) { this.host = host; }
 
 
-    void receiveOsc(final int b) {
+    public void receiveOsc(final int b) {
         switch (b) {
             case 7: // Bell.
                 host.doOsc("\007");
@@ -37,7 +42,7 @@ public final class OscHandler {
         }
     }
 
-    void receiveOscEsc(final int b) {
+    public void receiveOscEsc(final int b) {
         switch (b) {
             case '\\':
                 host.doOsc("\033\\");
@@ -53,7 +58,7 @@ public final class OscHandler {
         }
     }
 
-    void setOscTypeVariables() {
+    public void setOscTypeVariables() {
         if (host.mOscType >= 0) return;
         if (host.mTerminalControlArgs.indexOf(":") < 0) return;
 
@@ -116,7 +121,7 @@ public final class OscHandler {
         host.mIgnoreCrLfForOsc = false;
     }
 
-    void doOsc(String bellOrStringTerminator) {
+    public void doOsc(String bellOrStringTerminator) {
         int value = -1;
         String textParameter = "";
         int argsLength = host.mTerminalControlArgs.length();
@@ -231,11 +236,11 @@ public final class OscHandler {
                         if (endOfInput || textParameter.charAt(charIndex) == ';') {
                             try {
                                 int colorToReset = Integer.parseInt(textParameter.substring(lastIndex, charIndex));
-                                if (colorToReset >= 0 && colorToReset < OscColorFeature.SPECIAL_COLOR_OFFSET) {
+                                if (colorToReset >= 0 && colorToReset < OscColorHandler.SPECIAL_COLOR_OFFSET) {
                                     host.mColors.reset(colorToReset);
                                     host.mSession.onColorsChanged();
                                 } else {
-                                    host.mColors.resetSpecialColor(colorToReset - OscColorFeature.SPECIAL_COLOR_OFFSET);
+                                    host.mColors.resetSpecialColor(colorToReset - OscColorHandler.SPECIAL_COLOR_OFFSET);
                                 }
                                 if (endOfInput) break;
                                 charIndex++;

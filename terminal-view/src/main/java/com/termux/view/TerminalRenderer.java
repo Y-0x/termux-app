@@ -14,7 +14,7 @@ import com.termux.terminal.TerminalEmulator;
 import com.termux.terminal.TerminalRenderSnapshot;
 import com.termux.terminal.TerminalRow;
 import com.termux.terminal.TextStyle;
-import com.termux.terminal.WcWidth;
+import com.termux.terminal.unicode.WcWidth;
 
 import java.util.ArrayList;
 

@@ -1,4 +1,4 @@
-package com.termux.terminal;
+package com.termux.terminal.screen;
 
 import android.util.Base64;
 import java.nio.charset.StandardCharsets;
@@ -8,6 +8,9 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Stack;
 
+import com.termux.terminal.TerminalEmulator;
+import com.termux.terminal.TerminalRow;
+import com.termux.terminal.unicode.WcWidth;
 /** Extracted terminal feature: screen.local-echo. */
 public final class LocalEchoController {
 
@@ -18,7 +21,7 @@ public final class LocalEchoController {
     public LocalEchoController(TerminalEmulator host) { this.host = host; }
 
 
-    void emitCodePoint(int codePoint) {
+    public void emitCodePoint(int codePoint) {
         host.mLastEmittedCodePoint = codePoint;
         if (host.mUseLineDrawingUsesG0 ? host.mUseLineDrawingG0 : host.mUseLineDrawingG1) {
             // http://www.vt100.net/docs/vt102-ug/table5-15.html.
@@ -175,12 +178,12 @@ public final class LocalEchoController {
         }
     }
 
-    boolean wideDisplayCharacterStartingAt(int row, int column) {
+    public boolean wideDisplayCharacterStartingAt(int row, int column) {
         TerminalRow line = host.mScreen.allocateFullLineIfNecessary(host.mScreen.externalToInternalRow(row));
         return column >= 0 && line.wideDisplayCharacterStartingAt(column);
     }
 
-    void eraseLastLocalEchoCharacter() {
+    public void eraseLastLocalEchoCharacter() {
         final int column;
         if (host.mAboutToAutoWrap) {
             column = host.mCursorCol;
@@ -203,7 +206,7 @@ public final class LocalEchoController {
         host.setCursorCol(column);
     }
 
-    void writeCodePointToScreen(int codePoint) {
+    public void writeCodePointToScreen(int codePoint) {
         final boolean autoWrap = host.isDecsetInternalBitSet(TerminalEmulator.DECSET_BIT_AUTOWRAP);
         // The cell that a combining character or a character of an emoji sequence belongs to.
         final int cellColumn = host.mCursorCol - (host.mAboutToAutoWrap ? 0 : 1);

@@ -2,6 +2,10 @@ package com.termux.terminal;
 
 import java.util.Arrays;
 
+import com.termux.terminal.graphics.TerminalBitmap;
+import com.termux.terminal.unicode.WcWidth;
+import com.termux.terminal.unicode.GraphemeBreak;
+import com.termux.terminal.unicode.UnicodeTables;
 /**
  * A row in a terminal, composed of a fixed number of cells.
  * <p>

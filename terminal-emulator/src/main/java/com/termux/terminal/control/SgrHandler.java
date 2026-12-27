@@ -1,4 +1,4 @@
-package com.termux.terminal;
+package com.termux.terminal.control;
 
 import android.util.Base64;
 import java.nio.charset.StandardCharsets;
@@ -7,23 +7,26 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Stack;
-import com.termux.terminal.attributes.SgrState;
+import com.termux.terminal.control.SgrState;
 
+import com.termux.terminal.TerminalEmulator;
+import com.termux.terminal.TextStyle;
+import com.termux.terminal.Logger;
 /** Extracted terminal feature: attributes.sgr. */
-public final class SgrFeature {
+public final class SgrHandler {
 
     static final String LOG_TAG = "TerminalSgr";
     static final String CAP_TAG = "attributes.sgr";
     private final TerminalEmulator host;
 
-    public SgrFeature(TerminalEmulator host) { this.host = host; }
+    public SgrHandler(TerminalEmulator host) { this.host = host; }
 
 
-    String currentSgrParameters() {
+    public String currentSgrParameters() {
         return SgrState.currentSgrParameters(host.mEffect, host.mForeColor, host.mBackColor, host.mUnderlineColor, host.mUnderlineStyle);
     }
 
-    void selectGraphicRendition() {
+    public void selectGraphicRendition() {
         if (host.mArgIndex >= host.mArgs.length) host.mArgIndex = host.mArgs.length - 1;
         for (int i = 0; i <= host.mArgIndex; i++) {
             // Skip leading sub parameters:
@@ -157,11 +160,11 @@ public final class SgrFeature {
         }
     }
 
-    long getStyle() {
+    public long getStyle() {
         return TextStyle.encode(host.mForeColor, host.mBackColor, host.mEffect);
     }
 
-    int currentUnderlineColor() {
+    public int currentUnderlineColor() {
         if ((host.mEffect & TextStyle.CHARACTER_ATTRIBUTE_UNDERLINE) == 0 || host.mUnderlineColor == TextStyle.COLOR_INDEX_FOREGROUND) return 0;
         int color = (host.mUnderlineColor & 0xff000000) == 0xff000000 ? host.mUnderlineColor : host.mColors.mCurrentColors[host.mUnderlineColor];
         return color | 0xff000000;

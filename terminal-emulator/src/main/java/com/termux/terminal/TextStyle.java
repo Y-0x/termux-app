@@ -1,5 +1,7 @@
 package com.termux.terminal;
 
+
+import com.termux.terminal.graphics.TerminalBitmap;
 /**
  * <p>
  * Encodes effects, foreground and background colors into a 64 bit long, which are stored for each cell in a terminal
@@ -54,9 +56,9 @@ public final class TextStyle {
     public final static int NUM_INDEXED_COLORS = 259;
 
     /** Normal foreground and background colors and no effects. */
-    final static long NORMAL = encode(COLOR_INDEX_FOREGROUND, COLOR_INDEX_BACKGROUND, 0);
+    public final static long NORMAL = encode(COLOR_INDEX_FOREGROUND, COLOR_INDEX_BACKGROUND, 0);
 
-    static long encode(int foreColor, int backColor, int effect) {
+    public static long encode(int foreColor, int backColor, int effect) {
         return encode(foreColor, backColor, effect, 0);
     }
 

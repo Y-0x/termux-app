@@ -3,7 +3,7 @@ apply plugin: 'maven-publish'
 
 // UnicodeTables.java is committed, so builds do not need python3 or the network. Regenerate it only on demand with
 // ./gradlew :terminal-emulator:updateUnicodeTables, which uses the pinned Unicode version from the generator.
-def unicodeTables = file('src/main/java/com/termux/terminal/UnicodeTables.java')
+def unicodeTables = file('src/main/java/com/termux/terminal/unicode/UnicodeTables.java')
 def unicodeGenerator = new File(rootProject.projectDir, 'tools/unicode/generate_unicode.py')
 
 tasks.register('updateUnicodeTables', Exec) {
