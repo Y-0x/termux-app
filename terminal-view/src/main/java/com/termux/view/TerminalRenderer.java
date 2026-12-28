@@ -810,9 +810,8 @@ public final class TerminalRenderer {
         final int cursorShape = snapshot.cursorStyle;
         final boolean altBuffer = snapshot.alternateBuffer;
 
-        if (reverseVideo) {
-            canvas.drawColor(palette[TextStyle.COLOR_INDEX_FOREGROUND], PorterDuff.Mode.SRC);
-        }
+        canvas.drawColor(reverseVideo ? palette[TextStyle.COLOR_INDEX_FOREGROUND]
+            : palette[TextStyle.COLOR_INDEX_BACKGROUND], PorterDuff.Mode.SRC);
 
         int inheritedCtx = BidiLayout.resolveInheritedContext(screen, topRow, columns);
         byte paragraphDir = (byte) (inheritedCtx & BidiLayout.INHERITED_DIR_MASK);
