@@ -60,12 +60,6 @@ android {
         manifestPlaceholders.TERMUX_TASKER_APP_NAME = "Termux:Tasker"
         manifestPlaceholders.TERMUX_WIDGET_APP_NAME = "Termux:Widget"
 
-        externalNativeBuild {
-            ndkBuild {
-                cFlags "-std=c11", "-Wall", "-Wextra", "-Werror", "-Os", "-fno-stack-protector", "-Wl,--gc-sections"
-            }
-        }
-
         splits {
             abi {
                 enable ((gradle.startParameter.taskNames.any { it.contains("Debug") } && splitAPKsForDebugBuilds == "1") ||
@@ -104,12 +98,6 @@ android {
 
         sourceCompatibility JavaVersion.VERSION_1_8
         targetCompatibility JavaVersion.VERSION_1_8
-    }
-
-    externalNativeBuild {
-        ndkBuild {
-            path "src/main/cpp/Android.mk"
-        }
     }
 
     lint {
@@ -163,11 +151,31 @@ def validateVersionName(String versionName) {
         throw new GradleException("The versionName '"  + versionName + "' is not a valid version as per semantic version '2.0.0' spec in the format 'major.minor.patch(-prerelease)(+buildmetadata)'. https://semver.org/spec/v2.0.0.html.")
 }
 
+def compressBootstrap(String arch, File zipFile, File tarGzFile) {
+    def workDir = new File(buildDir, "bootstrap-work/" + arch)
+    def tarFile = new File(buildDir, "bootstrap-work/bootstrap-" + arch + ".tar")
+    project.delete(workDir, tarFile, tarGzFile)
+    workDir.mkdirs()
+    project.copy {
+        from project.zipTree(zipFile)
+        into workDir
+    }
+    def tarProcess = new ProcessBuilder('tar', '-C', workDir.absolutePath, '--format=ustar', '-cf', tarFile.absolutePath, '.').inheritIO().start()
+    if (tarProcess.waitFor() != 0) throw new GradleException("tar failed for bootstrap-" + arch)
+    tarGzFile.parentFile.mkdirs()
+    def gzipProcess = new ProcessBuilder('gzip', '-9', '-c', tarFile.absolutePath).redirectOutput(tarGzFile).start()
+    if (gzipProcess.waitFor() != 0) throw new GradleException("gzip -9 failed for bootstrap-" + arch)
+    project.delete(workDir, tarFile)
+}
+
 def downloadBootstrap(String arch, String expectedChecksum, String version) {
     def digest = java.security.MessageDigest.getInstance("SHA-256")
 
-    def localUrl = "src/main/cpp/bootstrap-" + arch + ".zip"
-    def file = new File(projectDir, localUrl)
+    def cacheDir = new File(projectDir, "build/bootstrap-cache")
+    def file = new File(cacheDir, "bootstrap-" + arch + ".zip")
+    def tarGzFile = new File(projectDir, "src/main/assets/bootstrap-" + arch + ".tar.gz")
+    if (tarGzFile.exists()) return
+
     if (file.exists()) {
         def buffer = new byte[8192]
         def input = new FileInputStream(file)
@@ -176,12 +184,14 @@ def downloadBootstrap(String arch, String expectedChecksum, String version) {
             if (readBytes < 0) break
             digest.update(buffer, 0, readBytes)
         }
+        input.close()
         def checksum = new BigInteger(1, digest.digest()).toString(16)
         while (checksum.length() < 64) { checksum = "0" + checksum }
         if (checksum == expectedChecksum) {
+            compressBootstrap(arch, file, tarGzFile)
             return
         } else {
-            logger.quiet("Deleting old local file with wrong hash: " + localUrl + ": expected: " + expectedChecksum + ", actual: " + checksum)
+            logger.quiet("Deleting old cached file with wrong hash: " + file + ": expected: " + expectedChecksum + ", actual: " + checksum)
             file.delete()
         }
     }
@@ -204,12 +214,13 @@ def downloadBootstrap(String arch, String expectedChecksum, String version) {
         file.delete()
         throw new GradleException("Wrong checksum for " + remoteUrl + ": expected: " + expectedChecksum + ", actual: " + checksum)
     }
+    compressBootstrap(arch, file, tarGzFile)
 }
 
 clean {
     doLast {
-        def tree = fileTree(new File(projectDir, 'src/main/cpp'))
-        tree.include 'bootstrap-*.zip'
+        def tree = fileTree(new File(projectDir, 'src/main/assets'))
+        tree.include 'bootstrap-*.zip', 'bootstrap-*.tar.gz'
         tree.each { it.delete() }
     }
 }
@@ -236,6 +247,7 @@ task downloadBootstraps() {
 }
 
 afterEvaluate {
+    tasks.named("preBuild").configure { dependsOn downloadBootstraps }
     android.applicationVariants.all { variant ->
         variant.javaCompileProvider.get().dependsOn(downloadBootstraps)
     }

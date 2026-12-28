@@ -23,15 +23,17 @@ import com.termux.shared.termux.TermuxConstants;
 import com.termux.shared.termux.TermuxUtils;
 import com.termux.shared.termux.shell.command.environment.TermuxShellEnvironment;
 
-import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
-import java.io.InputStreamReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
+import java.util.zip.GZIPInputStream;
 
 import static com.termux.shared.termux.TermuxConstants.TERMUX_PREFIX_DIR;
 import static com.termux.shared.termux.TermuxConstants.TERMUX_PREFIX_DIR_PATH;
@@ -48,10 +50,9 @@ import static com.termux.shared.termux.TermuxConstants.TERMUX_STAGING_PREFIX_DIR
  * <p/>
  * (3) A staging directory, $STAGING_PREFIX, is cleared if left over from broken installation below.
  * <p/>
- * (4) The zip file is loaded from a shared library.
+ * (4) The zip file is loaded from the app assets.
  * <p/>
- * (5) The zip, containing entries relative to the $PREFIX, is is downloaded and extracted by a zip input stream
- * continuously encountering zip file entries:
+ * (5) The tar.gz, containing entries relative to the $PREFIX, is extracted into the staging directory:
  * <p/>
  * (5.1) If the zip entry encountered is SYMLINKS.txt, go through it and remember all symlinks to setup.
  * <p/>
@@ -151,64 +152,14 @@ final class TermuxInstaller {
                         return;
                     }
 
-                    Logger.logInfo(LOG_TAG, "Extracting bootstrap zip to prefix staging directory \"" + TERMUX_STAGING_PREFIX_DIR_PATH + "\".");
+                    Logger.logInfo(LOG_TAG, "Extracting bootstrap tar.gz to prefix staging directory \"" + TERMUX_STAGING_PREFIX_DIR_PATH + "\".");
 
-                    final byte[] buffer = new byte[8096];
                     final List<Pair<String, String>> symlinks = new ArrayList<>(50);
 
-                    final byte[] zipBytes = loadZipBytes();
+                    final byte[] tarGzBytes = loadBootstrapBytes(activity);
                     final String stagingPrefix = new File(TERMUX_STAGING_PREFIX_DIR_PATH).getCanonicalPath() + File.separator;
-                    try (ZipInputStream zipInput = new ZipInputStream(new ByteArrayInputStream(zipBytes))) {
-                        ZipEntry zipEntry;
-                        while ((zipEntry = zipInput.getNextEntry()) != null) {
-                            if (zipEntry.getName().equals("SYMLINKS.txt")) {
-                                BufferedReader symlinksReader = new BufferedReader(new InputStreamReader(zipInput));
-                                String line;
-                                while ((line = symlinksReader.readLine()) != null) {
-                                    String[] parts = line.split("←");
-                                    if (parts.length != 2)
-                                        throw new RuntimeException("Malformed symlink line: " + line);
-                                    String oldPath = parts[0];
-                                    File symlinkFile = new File(TERMUX_STAGING_PREFIX_DIR_PATH, parts[1]);
-                                    String symlinkPath = symlinkFile.getCanonicalPath();
-                                    if (!symlinkPath.startsWith(stagingPrefix))
-                                        throw new RuntimeException("Invalid symlink path: " + parts[1]);
-                                    symlinks.add(Pair.create(oldPath, symlinkPath));
-
-                                    error = ensureDirectoryExists(symlinkFile.getParentFile());
-                                    if (error != null) {
-                                        showBootstrapErrorDialog(activity, whenDone, Error.getErrorMarkdownString(error));
-                                        return;
-                                    }
-                                }
-                            } else {
-                                String zipEntryName = zipEntry.getName();
-                                File targetFile = new File(TERMUX_STAGING_PREFIX_DIR_PATH, zipEntryName);
-                                String targetPath = targetFile.getCanonicalPath();
-                                if (!targetPath.startsWith(stagingPrefix))
-                                    throw new RuntimeException("Invalid zip entry path: " + zipEntryName);
-                                boolean isDirectory = zipEntry.isDirectory();
-
-                                error = ensureDirectoryExists(isDirectory ? targetFile : targetFile.getParentFile());
-                                if (error != null) {
-                                    showBootstrapErrorDialog(activity, whenDone, Error.getErrorMarkdownString(error));
-                                    return;
-                                }
-
-                                if (!isDirectory) {
-                                    try (FileOutputStream outStream = new FileOutputStream(targetPath)) {
-                                        int readBytes;
-                                        while ((readBytes = zipInput.read(buffer)) != -1)
-                                            outStream.write(buffer, 0, readBytes);
-                                    }
-                                    if (zipEntryName.startsWith("bin/") || zipEntryName.startsWith("libexec") ||
-                                        zipEntryName.startsWith("lib/apt/apt-helper") || zipEntryName.startsWith("lib/apt/methods")) {
-                                        //noinspection OctalInteger
-                                        Os.chmod(targetPath, 0700);
-                                    }
-                                }
-                            }
-                        }
+                    try (InputStream tarGzInput = new ByteArrayInputStream(tarGzBytes)) {
+                        extractBootstrapTarGz(tarGzInput, stagingPrefix, symlinks);
                     }
 
                     if (symlinks.isEmpty())
@@ -382,12 +333,191 @@ final class TermuxInstaller {
         return FileUtils.createDirectoryFile(directory.getAbsolutePath());
     }
 
-    public static byte[] loadZipBytes() {
-        // Only load the shared library when necessary to save memory usage.
-        System.loadLibrary("termux-bootstrap");
-        return getZip();
+    private static String getBootstrapArch() {
+        String abi = Build.SUPPORTED_ABIS[0];
+        switch (abi) {
+            case "arm64-v8a":
+                return "aarch64";
+            case "armeabi-v7a":
+            case "armeabi":
+                return "arm";
+            case "x86":
+                return "i686";
+            case "x86_64":
+                return "x86_64";
+            default:
+                throw new IllegalStateException("Unsupported ABI: " + abi);
+        }
     }
 
-    public static native byte[] getZip();
+    private static byte[] loadBootstrapBytes(Activity activity) throws IOException {
+        String assetName = "bootstrap-" + getBootstrapArch() + ".tar.gz";
+        try (InputStream input = activity.getAssets().open(assetName);
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[8192];
+            int readBytes;
+            while ((readBytes = input.read(buffer)) != -1) {
+                output.write(buffer, 0, readBytes);
+            }
+            return output.toByteArray();
+        }
+    }
+
+    private static void extractBootstrapTarGz(InputStream tarGzInput, String stagingPrefix,
+                                               List<Pair<String, String>> symlinks) throws Exception {
+        try (GZIPInputStream tarInput = new GZIPInputStream(tarGzInput)) {
+            byte[] header = new byte[512];
+            String pendingLongName = null;
+            while (readTarHeader(tarInput, header)) {
+                boolean empty = true;
+                for (byte b : header) {
+                    if (b != 0) {
+                        empty = false;
+                        break;
+                    }
+                }
+                if (empty) break;
+
+                String entryName = readTarString(header, 0, 100);
+                String prefix = readTarString(header, 345, 155);
+                if (!prefix.isEmpty()) entryName = prefix + "/" + entryName;
+                if (pendingLongName != null) {
+                    entryName = pendingLongName;
+                    pendingLongName = null;
+                }
+                while (entryName.startsWith("./")) entryName = entryName.substring(2);
+                if (entryName.isEmpty()) entryName = ".";
+
+                long size = parseTarNumber(header, 124, 12);
+                char type = (char) (header[156] & 0xff);
+                if (type == 'L') {
+                    byte[] nameBytes = readTarBytes(tarInput, size);
+                    skipTarPadding(tarInput, size);
+                    pendingLongName = new String(nameBytes, StandardCharsets.UTF_8).replace("\u0000", "");
+                    continue;
+                }
+                if (type == '5') {
+                    File directory = new File(TERMUX_STAGING_PREFIX_DIR_PATH, entryName);
+                    String directoryPath = directory.getCanonicalPath();
+                    if (!directoryPath.startsWith(stagingPrefix))
+                        throw new RuntimeException("Invalid tar entry path: " + entryName);
+                    Error error = ensureDirectoryExists(directory);
+                    if (error != null) throw new RuntimeException("Failed to create directory: " + directoryPath);
+                    skipTarPadding(tarInput, size);
+                    continue;
+                }
+                if (type != '0' && type != 0) {
+                    skipTarBytes(tarInput, size + tarPadding(size));
+                    continue;
+                }
+
+                if (entryName.equals("SYMLINKS.txt")) {
+                    byte[] symlinkBytes = readTarBytes(tarInput, size);
+                    skipTarPadding(tarInput, size);
+                    for (String line : new String(symlinkBytes, StandardCharsets.UTF_8).split("\n")) {
+                        line = line.trim();
+                        if (line.isEmpty()) continue;
+                        String[] parts = line.split("←");
+                        if (parts.length != 2)
+                            throw new RuntimeException("Malformed symlink line: " + line);
+                        File symlinkFile = new File(TERMUX_STAGING_PREFIX_DIR_PATH, parts[1]);
+                        String symlinkPath = symlinkFile.getCanonicalPath();
+                        if (!symlinkPath.startsWith(stagingPrefix))
+                            throw new RuntimeException("Invalid symlink path: " + parts[1]);
+                        symlinks.add(Pair.create(parts[0], symlinkPath));
+                        Error error = ensureDirectoryExists(symlinkFile.getParentFile());
+                        if (error != null) throw new RuntimeException("Failed to create symlink directory: " + symlinkFile.getParentFile());
+                    }
+                    continue;
+                }
+
+                File targetFile = new File(TERMUX_STAGING_PREFIX_DIR_PATH, entryName);
+                String targetPath = targetFile.getCanonicalPath();
+                if (!targetPath.startsWith(stagingPrefix))
+                    throw new RuntimeException("Invalid tar entry path: " + entryName);
+                Error error = ensureDirectoryExists(targetFile.getParentFile());
+                if (error != null) throw new RuntimeException("Failed to create entry directory: " + targetFile.getParentFile());
+                try (FileOutputStream outStream = new FileOutputStream(targetPath)) {
+                    copyTarFile(tarInput, outStream, size);
+                }
+                skipTarPadding(tarInput, size);
+                if (entryName.startsWith("bin/") || entryName.startsWith("libexec") ||
+                    entryName.startsWith("lib/apt/apt-helper") || entryName.startsWith("lib/apt/methods")) {
+                    Os.chmod(targetPath, 0700);
+                }
+            }
+        }
+    }
+
+    private static boolean readTarHeader(InputStream input, byte[] header) throws IOException {
+        int offset = 0;
+        while (offset < header.length) {
+            int read = input.read(header, offset, header.length - offset);
+            if (read < 0) return offset != 0;
+            offset += read;
+        }
+        return true;
+    }
+
+    private static String readTarString(byte[] header, int offset, int length) {
+        int end = offset;
+        while (end < offset + length && header[end] != 0) end++;
+        return new String(header, offset, end - offset, StandardCharsets.UTF_8);
+    }
+
+    private static long parseTarNumber(byte[] header, int offset, int length) {
+        int end = offset + length;
+        while (offset < end && header[offset] == 0) offset++;
+        long value = 0;
+        while (offset < end) {
+            byte b = header[offset++];
+            if (b == 0 || b == ' ') break;
+            if (b < '0' || b > '7') throw new RuntimeException("Invalid tar number field");
+            value = (value << 3) + (b - '0');
+        }
+        return value;
+    }
+
+    private static byte[] readTarBytes(InputStream input, long size) throws IOException {
+        if (size < 0 || size > Integer.MAX_VALUE) throw new IOException("Invalid tar entry size: " + size);
+        byte[] bytes = new byte[(int) size];
+        int offset = 0;
+        while (offset < bytes.length) {
+            int read = input.read(bytes, offset, bytes.length - offset);
+            if (read < 0) throw new IOException("Unexpected end of tar archive");
+            offset += read;
+        }
+        return bytes;
+    }
+
+    private static void copyTarFile(InputStream input, OutputStream output, long size) throws IOException {
+        byte[] buffer = new byte[8192];
+        long remaining = size;
+        while (remaining > 0) {
+            int read = input.read(buffer, 0, (int) Math.min(buffer.length, remaining));
+            if (read < 0) throw new IOException("Unexpected end of tar archive");
+            output.write(buffer, 0, read);
+            remaining -= read;
+        }
+    }
+
+    private static long tarPadding(long size) {
+        return (512 - (size % 512)) % 512;
+    }
+
+    private static void skipTarPadding(InputStream input, long size) throws IOException {
+        skipTarBytes(input, tarPadding(size));
+    }
+
+    private static void skipTarBytes(InputStream input, long count) throws IOException {
+        while (count > 0) {
+            long skipped = input.skip(count);
+            if (skipped <= 0) {
+                if (input.read() < 0) throw new IOException("Unexpected end of tar archive");
+                skipped = 1;
+            }
+            count -= skipped;
+        }
+    }
 
 }
