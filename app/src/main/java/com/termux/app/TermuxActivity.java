@@ -238,8 +238,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             TermuxActivityRootView.setStatusBarHeight(compat.getInsets(WindowInsetsCompat.Type.statusBars()).top);
             if (mProperties.shouldDrawOverCutout()) {
                 int imeBottom = compat.getInsets(WindowInsetsCompat.Type.ime()).bottom;
-                int navBottom = compat.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom;
-                v.setPadding(v.getPaddingLeft(), 0, v.getPaddingRight(), Math.max(imeBottom, navBottom));
+                v.setPadding(v.getPaddingLeft(), 0, v.getPaddingRight(), imeBottom);
             }
             return v.onApplyWindowInsets(insets);
         });
@@ -487,6 +486,9 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         WindowCompat.setDecorFitsSystemWindows(getWindow(), !drawOverCutout);
         mTermuxActivityRootView.setFitsSystemWindows(!drawOverCutout);
         mTermuxActivityRootView.setHandleImeInsets(drawOverCutout);
+        if (mTermuxActivityBottomSpaceView != null) {
+            mTermuxActivityBottomSpaceView.setVisibility(drawOverCutout ? View.GONE : View.VISIBLE);
+        }
         if (drawOverCutout) {
             mTermuxActivityRootView.setPadding(0, 0, 0, 0);
             getWindow().setStatusBarColor(Color.TRANSPARENT);
