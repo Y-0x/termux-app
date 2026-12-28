@@ -83,6 +83,17 @@ public class CapabilityDatabaseTest extends TerminalTestCase {
         }
     }
 
+    public void testTerminfoKeyAliasesAndCursorModeCapabilities() {
+        withTerminalSized(3, 3);
+        assertCapabilityResponse("kcuu1", "\u001b[A");
+        assertCapabilityResponse("kf1", "\u001bOP");
+        assertCapabilityResponse("smkx", "\u001b[?1h\u001b=");
+        assertCapabilityResponse("rmkx", "\u001b[?1l\u001b>");
+        assertCapabilityResponse("smcup", "\u001b[?1049h");
+        assertCapabilityResponse("rmcup", "\u001b[?1049l");
+        assertCapabilityResponse("RGB", "8");
+    }
+
     public void testUnknownCapabilityStillReturnsInvalidRequest() {
         withTerminalSized(3, 3);
         String name = "zz";
