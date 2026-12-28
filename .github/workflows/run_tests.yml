@@ -6,11 +6,13 @@ on:
       - master
       - android-10
       - dev
+      - native
   pull_request:
     branches:
       - master
       - android-10
       - dev
+      - native
 
 jobs:
   testing:

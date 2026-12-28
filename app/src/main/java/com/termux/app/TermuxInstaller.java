@@ -30,7 +30,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.util.zip.GZIPInputStream;
+import org.tukaani.xz.XZInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -156,10 +156,10 @@ final class TermuxInstaller {
 
                     final List<Pair<String, String>> symlinks = new ArrayList<>(50);
 
-                    final byte[] tarGzBytes = loadBootstrapBytes(activity);
+                    final byte[] tarXzBytes = loadBootstrapBytes(activity);
                     final String stagingPrefix = new File(TERMUX_STAGING_PREFIX_DIR_PATH).getCanonicalPath() + File.separator;
-                    try (InputStream tarGzInput = new ByteArrayInputStream(tarGzBytes)) {
-                        extractBootstrapTarGz(tarGzInput, stagingPrefix, symlinks);
+                    try (InputStream tarXzInput = new ByteArrayInputStream(tarXzBytes)) {
+                        extractBootstrapTarXz(tarXzInput, stagingPrefix, symlinks);
                     }
 
                     if (symlinks.isEmpty())
@@ -351,7 +351,7 @@ final class TermuxInstaller {
     }
 
     private static byte[] loadBootstrapBytes(Activity activity) throws IOException {
-        String assetName = "bootstrap-" + getBootstrapArch() + ".tar.gz";
+        String assetName = "bootstrap-" + getBootstrapArch() + ".tar.xz";
         try (InputStream in = activity.getAssets().open(assetName);
              ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             byte[] buffer = new byte[8192];
@@ -363,9 +363,9 @@ final class TermuxInstaller {
         }
     }
 
-    private static void extractBootstrapTarGz(InputStream tarGzInput, String stagingPrefix,
+    private static void extractBootstrapTarXz(InputStream tarXzInput, String stagingPrefix,
                                                List<Pair<String, String>> symlinks) throws Exception {
-        try (GZIPInputStream tarInput = new GZIPInputStream(tarGzInput)) {
+        try (XZInputStream tarInput = new XZInputStream(tarXzInput)) {
             byte[] header = new byte[512];
             String pendingLongName = null;
             while (readTarHeader(tarInput, header)) {

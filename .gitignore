@@ -39,3 +39,4 @@ ehthumbs.db
 Thumbs.db
 
 app/src/*/assets/bootstrap-*.tar.gz.bin
+app/src/*/assets/bootstrap-*.tar.xz.bin

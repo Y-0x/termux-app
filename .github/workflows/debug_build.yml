@@ -5,6 +5,7 @@ on:
     branches:
       - master
       - dev
+      - native
       - 'github-releases/**'
   pull_request:
     branches:
