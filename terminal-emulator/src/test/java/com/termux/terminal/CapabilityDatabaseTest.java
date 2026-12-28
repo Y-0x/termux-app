@@ -92,6 +92,10 @@ public class CapabilityDatabaseTest extends TerminalTestCase {
         assertCapabilityResponse("smcup", "\u001b[?1049h");
         assertCapabilityResponse("rmcup", "\u001b[?1049l");
         assertCapabilityResponse("RGB", "8");
+        assertCapabilityResponse("Smulx", "\u001b[4:%p1%dm");
+        assertCapabilityResponse("Setulc", "\u001b[58:2::%p1%d:%p2%d:%p3%dm");
+        assertCapabilityResponse("Ms", "\u001b]52;%p1%s;%p2%s\u0007");
+        assertCapabilityResponse("bold", "\u001b[1m");
     }
 
     public void testUnknownCapabilityStillReturnsInvalidRequest() {
