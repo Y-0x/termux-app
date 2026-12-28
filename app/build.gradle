@@ -87,11 +87,11 @@ android {
 
     sourceSets {
         universal {
-            assets.srcDirs = [
-                'src/aarch64/assets',
-                'src/arm/assets',
-                'src/i686/assets',
-                'src/x86_64/assets'
+            resources.srcDirs = [
+                'src/aarch64/resources',
+                'src/arm/resources',
+                'src/i686/resources',
+                'src/x86_64/resources'
             ]
         }
     }
@@ -203,7 +203,7 @@ def downloadBootstrap(String arch, String expectedChecksum, String version) {
 
     def cacheDir = new File(projectDir, "build/bootstrap-cache")
     def file = new File(cacheDir, "bootstrap-" + arch + ".zip")
-    def tarGzFile = new File(projectDir, "src/" + arch + "/assets/bootstrap-" + arch + ".tar.gz")
+    def tarGzFile = new File(projectDir, "src/" + arch + "/resources/bootstrap-" + arch + ".tar.gz")
     if (tarGzFile.exists()) return
 
     if (file.exists()) {
@@ -250,7 +250,7 @@ def downloadBootstrap(String arch, String expectedChecksum, String version) {
 clean {
     doLast {
         ['aarch64', 'arm', 'i686', 'x86_64'].each { arch ->
-            def tree = fileTree(new File(projectDir, "src/" + arch + "/assets"))
+            def tree = fileTree(new File(projectDir, "src/" + arch + "/resources"))
             tree.include 'bootstrap-*.zip', 'bootstrap-*.tar.gz'
             tree.each { it.delete() }
         }

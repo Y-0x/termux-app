@@ -30,6 +30,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.zip.GZIPInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -155,10 +156,10 @@ final class TermuxInstaller {
 
                     final List<Pair<String, String>> symlinks = new ArrayList<>(50);
 
-                    final byte[] tarBytes = loadBootstrapBytes(activity);
+                    final byte[] tarGzBytes = loadBootstrapBytes(activity);
                     final String stagingPrefix = new File(TERMUX_STAGING_PREFIX_DIR_PATH).getCanonicalPath() + File.separator;
-                    try (InputStream tarInput = new ByteArrayInputStream(tarBytes)) {
-                        extractBootstrapTar(tarInput, stagingPrefix, symlinks);
+                    try (InputStream tarGzInput = new ByteArrayInputStream(tarGzBytes)) {
+                        extractBootstrapTarGz(tarGzInput, stagingPrefix, symlinks);
                     }
 
                     if (symlinks.isEmpty())
@@ -350,20 +351,23 @@ final class TermuxInstaller {
     }
 
     private static byte[] loadBootstrapBytes(Activity activity) throws IOException {
-        String assetName = "bootstrap-" + getBootstrapArch() + ".tar";
-        try (InputStream input = activity.getAssets().open(assetName);
+        String resourceName = "bootstrap-" + getBootstrapArch() + ".tar.gz";
+        InputStream input = TermuxInstaller.class.getClassLoader().getResourceAsStream(resourceName);
+        if (input == null) throw new IOException("Missing bootstrap resource: " + resourceName);
+        try (InputStream in = input;
              ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             byte[] buffer = new byte[8192];
             int readBytes;
-            while ((readBytes = input.read(buffer)) != -1) {
+            while ((readBytes = in.read(buffer)) != -1) {
                 output.write(buffer, 0, readBytes);
             }
             return output.toByteArray();
         }
     }
 
-    private static void extractBootstrapTar(InputStream tarInput, String stagingPrefix,
-                                            List<Pair<String, String>> symlinks) throws Exception {
+    private static void extractBootstrapTarGz(InputStream tarGzInput, String stagingPrefix,
+                                               List<Pair<String, String>> symlinks) throws Exception {
+        try (GZIPInputStream tarInput = new GZIPInputStream(tarGzInput)) {
             byte[] header = new byte[512];
             String pendingLongName = null;
             while (readTarHeader(tarInput, header)) {
@@ -444,6 +448,7 @@ final class TermuxInstaller {
                     Os.chmod(targetPath, 0700);
                 }
             }
+        }
     }
 
     private static boolean readTarHeader(InputStream input, byte[] header) throws IOException {

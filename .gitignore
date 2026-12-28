@@ -38,4 +38,4 @@ local.properties
 ehthumbs.db
 Thumbs.db
 
-app/src/*/assets/bootstrap-*.tar.gz
+app/src/*/resources/bootstrap-*.tar.gz
