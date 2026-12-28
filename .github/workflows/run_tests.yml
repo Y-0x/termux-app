@@ -27,9 +27,9 @@ jobs:
         java-version: '17'
     - name: Install NDK
       run: |
-        yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.0.12077973"
+        yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --install "ndk;30.0.16248370"
     - name: Execute tests
       env:
-        JITPACK_NDK_VERSION: 27.0.12077973
+        JITPACK_NDK_VERSION: 30.0.16248370
       run: |
         ./gradlew test

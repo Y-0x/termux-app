@@ -33,13 +33,13 @@ jobs:
 
       - name: Install NDK
         run: |
-          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.0.12077973"
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --install "ndk;30.0.16248370"
 
       - name: Build APKs
         shell: bash {0}
         env:
           PACKAGE_VARIANT: ${{ matrix.package_variant }}
-          JITPACK_NDK_VERSION: 27.0.12077973
+          JITPACK_NDK_VERSION: 30.0.16248370
         run: |
           exit_on_error() { echo "$1"; exit 1; }
 
