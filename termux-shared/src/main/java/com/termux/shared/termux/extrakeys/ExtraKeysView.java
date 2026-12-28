@@ -281,6 +281,7 @@ public final class ExtraKeysView extends GridLayout {
         mButtonActiveTextColor = buttonActiveTextColor;
         mButtonBackgroundColor = buttonBackgroundColor;
         mButtonActiveBackgroundColor = buttonActiveBackgroundColor;
+        setBackgroundColor(mButtonBackgroundColor);
     }
 
 
@@ -415,6 +416,11 @@ public final class ExtraKeysView extends GridLayout {
                 button.setPadding(0, 0, 0, 0);
                 button.setInsetTop(0);
                 button.setInsetBottom(0);
+                button.setMinHeight(0);
+                button.setMinWidth(0);
+                button.setMinimumHeight(0);
+                button.setMinimumWidth(0);
+                button.setBackgroundColor(mButtonBackgroundColor);
 
                 button.setOnClickListener(view -> {
                     performExtraKeyButtonHapticFeedback(view, buttonInfo, button);

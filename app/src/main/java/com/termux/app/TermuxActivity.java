@@ -19,6 +19,7 @@ import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
+import android.graphics.Color;
 import android.os.Build;
 import android.view.WindowManager;
 import android.widget.EditText;
@@ -61,6 +62,7 @@ import com.termux.view.TerminalView;
 import com.termux.view.TerminalViewClient;
 
 import androidx.annotation.NonNull;
+import androidx.core.view.WindowCompat;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.drawerlayout.widget.DrawerLayout;
@@ -472,7 +474,13 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
     private void applyCutoutMode() {
         boolean drawOverCutout = mProperties.shouldDrawOverCutout();
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), !drawOverCutout);
         mTermuxActivityRootView.setFitsSystemWindows(!drawOverCutout);
+        if (drawOverCutout) {
+            mTermuxActivityRootView.setPadding(0, 0, 0, 0);
+            getWindow().setStatusBarColor(Color.TRANSPARENT);
+            getWindow().setNavigationBarColor(Color.TRANSPARENT);
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             WindowManager.LayoutParams params = getWindow().getAttributes();
             if (drawOverCutout) {
@@ -484,6 +492,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             }
             getWindow().setAttributes(params);
         }
+        mTermuxActivityRootView.requestApplyInsets();
     }
 
 
