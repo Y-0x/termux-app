@@ -351,10 +351,8 @@ final class TermuxInstaller {
     }
 
     private static byte[] loadBootstrapBytes(Activity activity) throws IOException {
-        String resourceName = "bootstrap-" + getBootstrapArch() + ".tar.gz";
-        InputStream input = TermuxInstaller.class.getClassLoader().getResourceAsStream(resourceName);
-        if (input == null) throw new IOException("Missing bootstrap resource: " + resourceName);
-        try (InputStream in = input;
+        String assetName = "bootstrap-" + getBootstrapArch() + ".tar.gz";
+        try (InputStream in = activity.getAssets().open(assetName);
              ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             byte[] buffer = new byte[8192];
             int readBytes;

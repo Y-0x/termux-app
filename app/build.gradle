@@ -87,11 +87,11 @@ android {
 
     sourceSets {
         universal {
-            resources.srcDirs = [
-                'src/aarch64/resources',
-                'src/arm/resources',
-                'src/i686/resources',
-                'src/x86_64/resources'
+            assets.srcDirs = [
+                'src/aarch64/assets',
+                'src/arm/assets',
+                'src/i686/assets',
+                'src/x86_64/assets'
             ]
         }
     }
@@ -142,6 +142,21 @@ android {
     }
 
     applicationVariants.all { variant ->
+        variant.mergeAssetsProvider.configure { mergeTask ->
+            mergeTask.doLast {
+                mergeTask.outputs.files.files.each { output ->
+                    if (output.isDirectory()) {
+                        def stored = []
+                        output.eachFileRecurse { file ->
+                            if (file.isFile() && file.name.endsWith('.tar.gz.bin')) stored.add(file)
+                        }
+                        stored.each { file ->
+                            file.renameTo(new File(file.parentFile, file.name.substring(0, file.name.length() - 4)))
+                        }
+                    }
+                }
+            }
+        }
         def flavorAbi = [
             aarch64: "arm64-v8a",
             arm: "armeabi-v7a",
@@ -203,7 +218,7 @@ def downloadBootstrap(String arch, String expectedChecksum, String version) {
 
     def cacheDir = new File(projectDir, "build/bootstrap-cache")
     def file = new File(cacheDir, "bootstrap-" + arch + ".zip")
-    def tarGzFile = new File(projectDir, "src/" + arch + "/resources/bootstrap-" + arch + ".tar.gz")
+    def tarGzFile = new File(projectDir, "src/" + arch + "/assets/bootstrap-" + arch + ".tar.gz.bin")
     if (tarGzFile.exists()) return
 
     if (file.exists()) {
@@ -250,8 +265,8 @@ def downloadBootstrap(String arch, String expectedChecksum, String version) {
 clean {
     doLast {
         ['aarch64', 'arm', 'i686', 'x86_64'].each { arch ->
-            def tree = fileTree(new File(projectDir, "src/" + arch + "/resources"))
-            tree.include 'bootstrap-*.zip', 'bootstrap-*.tar.gz'
+            def tree = fileTree(new File(projectDir, "src/" + arch + "/assets"))
+            tree.include 'bootstrap-*.zip', 'bootstrap-*.tar.gz', 'bootstrap-*.tar.gz.bin'
             tree.each { it.delete() }
         }
     }
