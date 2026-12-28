@@ -53,6 +53,11 @@ public class DeviceControlStringTest extends TerminalTestCase {
 		assertEnteringStringGivesResponse("\033P$qm\033\\", "\033P1$r0m\033\\");
 	}
 
+	public void testSixelDcsParameterOverflowIsRejected() {
+		withTerminalSized(10, 10);
+		assertNull(mTerminal.getSixelDcsSetupArgs("4294967297;0;0q", 0));
+	}
+
 	public void testReallyLongDeviceControlString() {
 		withTerminalSized(3, 3).enterString("\033P");
 		for (int i = 0; i < 10000; i++) {

@@ -203,6 +203,7 @@ public final class DcsHandler {
     public int[] getSixelDcsSetupArgs(String dcs, int index) {
         int[] args = {-1, -1, -1};
 
+        if (dcs.isEmpty() || index < 0 || index >= dcs.length()) return null;
         if (dcs.charAt(index) == 'q') return args;
 
         char ch;
@@ -213,10 +214,9 @@ public final class DcsHandler {
             if (ch >= '0' && ch <= '9') {
                 if (incArg) { arg++; incArg = false; }
                 if (args[arg] < 0) args[arg] = 0;
-                args[arg] = args[arg] * 10 + ch - '0';
-                if (args[arg] < 0) { // Overflow.
-                    break;
-                }
+                int digit = ch - '0';
+                if (args[arg] > (Integer.MAX_VALUE - digit) / 10) return null;
+                args[arg] = args[arg] * 10 + digit;
                 index++;
             } else if (ch == ';') {
                 index++;
@@ -284,12 +284,13 @@ public final class DcsHandler {
                 while (index < dcs.length()) {
                     ch = dcs.charAt(index);
                     if (ch >= '0' && ch <= '9') {
-                        color = color * 10 + ch - '0';
-                        if (color < 0) { // Overflow.
+                        int digit = ch - '0';
+                        if (color > (Integer.MAX_VALUE - digit) / 10) {
                             Logger.logError(host.mClient, TerminalEmulator.LOG_TAG, "The sixel color command Pc value overflow at index " + index + " of sixel input: " + dcs);
                             isValidDcs = false;
                             break;
                         }
+                        color = color * 10 + digit;
                         index++;
                     } else {
                         break;
@@ -322,14 +323,15 @@ public final class DcsHandler {
                         ch = dcs.charAt(index);
                         if (ch >= '0' && ch <= '9') {
                             if (incArg) { arg++; incArg = false; }
-                            args[arg] = args[arg] * 10 + ch - '0';
-                            if (args[arg] < 0) { // Overflow.
+                            int digit = ch - '0';
+                            if (args[arg] > (Integer.MAX_VALUE - digit) / 10) {
                                 String argName = "";
                                 switch (arg) { case 0: argName = "Pu"; break; case 1: argName = "pX"; break; case 2: argName = "pY"; break; case 3: argName = "pZ"; break; }
                                 Logger.logError(host.mClient, TerminalEmulator.LOG_TAG, "The sixel non-basic color command " + argName + " value overflow at index " + index + " of sixel input: " + dcs);
                                 isValidDcs = false;
                                 break;
                             }
+                            args[arg] = args[arg] * 10 + digit;
                         } else if (ch == ';') {
                             if (arg == 3) { // Pz must not end with a ';'.
                                 Logger.logError(host.mClient, TerminalEmulator.LOG_TAG, "The sixel non-basic color command Pz value " + args[3] + " must not end with a semicolon ';' at index " + index + " of sixel input: " + dcs);
@@ -391,12 +393,13 @@ public final class DcsHandler {
                 while (index < dcs.length()) {
                     ch = dcs.charAt(index);
                     if (ch >= '0' && ch <= '9') {
-                        repeat = repeat * 10 + ch - '0';
-                        if (repeat < 0) { // Overflow.
+                        int digit = ch - '0';
+                        if (repeat > (Integer.MAX_VALUE - digit) / 10) {
                             Logger.logError(host.mClient, TerminalEmulator.LOG_TAG, "The sixel repeat command Pn value overflow at index " + index + " of sixel input: " + dcs);
                             isValidDcs = false;
                             break;
                         }
+                        repeat = repeat * 10 + digit;
                         index++;
                     } else {
                         break;
@@ -425,14 +428,15 @@ public final class DcsHandler {
                     ch = dcs.charAt(index);
                     if (ch >= '0' && ch <= '9') {
                         if (incArg) { arg++; incArg = false; }
-                        args[arg] = args[arg] * 10 + ch - '0';
-                        if (args[arg] < 0) { // Overflow.
+                        int digit = ch - '0';
+                        if (args[arg] > (Integer.MAX_VALUE - digit) / 10) {
                             String argName = "";
                             switch (arg) { case 0: argName = "Pan"; break; case 1: argName = "Pad"; break; case 2: argName = "pH"; break; case 3: argName = "pV"; break; }
                             Logger.logError(host.mClient, TerminalEmulator.LOG_TAG, "The sixel raster command " + argName + " value overflow at index " + index + " of sixel input: " + dcs);
                             isValidDcs = false;
                             break;
                         }
+                        args[arg] = args[arg] * 10 + digit;
                     } else if (ch == ';') {
                         if (arg == 3) { // Pv must not end with a ';'.
                             Logger.logError(host.mClient, TerminalEmulator.LOG_TAG, "The sixel raster command Pv value " + args[3] + " must not end with a semicolon ';' at index " + index + " of sixel input: " + dcs);
@@ -458,12 +462,12 @@ public final class DcsHandler {
                     int sixelHeight = args[3]; // `Pv`
                     if (sixelWidth > 0 && sixelHeight > 0) {
                         // 2% extra for sixel commands/parameters in addition to image data.
-                        int sixelArgsExpectedLength = (int) (sixelWidth * sixelHeight * 1.02);
+                        long sixelArgsExpectedLength = (long) (((double) sixelWidth * sixelHeight) * 1.02);
                         // If sixel commands are too long, they are divided into parts, and if a
                         // new command starts near `host.mTerminalControlArgsMaxLength / 2`, it could
                         // contain image data for 1 pixel line of image width, so add that.
-                        int sixelArgsPartsExpectedLength = (int) ((((double) host.mTerminalControlArgsMaxLength / 2) + sixelWidth) * 1.02);
-                        int sixelArgsExpectedCapacity = Math.min(sixelArgsPartsExpectedLength, sixelArgsExpectedLength);
+                        long sixelArgsPartsExpectedLength = (long) ((((double) host.mTerminalControlArgsMaxLength / 2) + sixelWidth) * 1.02);
+                        int sixelArgsExpectedCapacity = (int) Math.min(Integer.MAX_VALUE, Math.min(sixelArgsPartsExpectedLength, sixelArgsExpectedLength));
                         if (sixelArgsExpectedCapacity > TerminalEmulator.SIXEL_ARGS__INITIAL_CAPACITY) {
                             host.mSixelArgsCapacity = sixelArgsExpectedCapacity;
                         }

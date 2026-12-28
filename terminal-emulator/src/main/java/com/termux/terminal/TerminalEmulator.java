@@ -1294,7 +1294,7 @@ public final class TerminalEmulator {
     }
 
     public static boolean isSixelBackgroundTransparent(int p2) {
-        return p2 < 0 || p2 == 1;
+        return p2 == 1;
     }
 
     public int[] getSixelDcsSetupArgs(String dcs, int index) {

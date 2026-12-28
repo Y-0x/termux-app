@@ -2,84 +2,61 @@ package com.termux.terminal.graphics;
 
 import android.graphics.Bitmap;
 
-import com.termux.terminal.TerminalEmulator;
-import com.termux.terminal.TerminalSessionClient;
 import com.termux.terminal.Logger;
+import com.termux.terminal.TerminalSessionClient;
+import java.util.Arrays;
+
 /**
- * A terminal sixel received via `DCS q s..s ST` or `DCS P1; P2; P3; q s..s ST`.
+ * A terminal sixel received via `DCS P1;P2;P3;q s..s ST` or `DCS q s..s ST`.
  *
- * **See Also:**
- * - `TerminalEmulator.ESC_DCS__SIXEL`
- * - https://vt100.net/docs/vt3xx-gp/chapter14.html
- * - https://en.wikipedia.org/wiki/Sixel
- * - https://www.digiater.nl/openvms/decus/vax90b1/krypton-nasa/all-about-sixels.text
+ * See https://vt100.net/docs/vt3xx-gp/chapter14.html.
  */
 public class TerminalSixel {
 
     public static final String LOG_TAG = "TerminalSixel";
-
-
 
     public static final int[] SIXEL__INITIAL_COLOR_MAP = {
         0xFF000000, 0xFF3333CC, 0xFFCC2323, 0xFF33CC33, 0xFFCC33CC, 0xFF33CCCC, 0xFFCCCC33, 0xFF777777,
         0xFF444444, 0xFF565699, 0xFF994444, 0xFF569956, 0xFF995699, 0xFF569999, 0xFF999956, 0xFFCCCCCC
     };
 
-    /**
-     * A sixel is a group of six pixels in a vertical column.
-     */
     public static final int SIXEL__LINE_LEN = 6;
 
-    /**
-     * The amount of extra dimension added when resizing a sixel when receiving more image data.
-     */
-    public static final int SIXEL__BITMAP_RESIZE_EXTRA_DIMENSION = 100;
 
     /**
-     * The max value for the sixel Graphics Repeat Introducer.
-     *
-     * The value `8192` can support 8K images, see also {@link TerminalBitmap#MAX_BITMAP_SIZE}.
-     *
-     * Each repeat creates a new sixel line of `1x6` pixels, where `6` is the {@link #SIXEL__LINE_LEN}.
-     *
-     *  - https://vt100.net/docs/vt3xx-gp/chapter14.html#S14.3.1
+     * A single sixel command cannot advance the cursor more than this many columns. Keeping the
+     * bound small prevents a malformed repeat from forcing a huge allocation before we validate
+     * the output bitmap size.
      */
     public static final int SIXEL__MAX_REPEAT = 8192;
 
-
+    public static final int COLOR_REGISTER_COUNT = 256;
 
     protected final TerminalSessionClient mClient;
 
-    protected Bitmap mBitmap;
+    protected int[] mPixels;
+    protected int mBitmapWidth;
+    protected int mBitmapHeight;
+    protected int mBackgroundColor;
 
     protected int mWidth;
     protected int mHeight;
-
     protected int mCurX;
     protected int mCurY;
 
-    protected final int[] mColorMap;
+    protected final int[] mColorMap = new int[COLOR_REGISTER_COUNT];
     protected int mColor;
 
-
-
-    protected TerminalSixel(TerminalSessionClient client, Bitmap bitmap) {
+    protected TerminalSixel(TerminalSessionClient client, int[] pixels, int width, int height,
+                            int backgroundColor) {
         mClient = client;
-
-        mBitmap = bitmap;
-
-        mWidth = 0;
-        mHeight = 0;
-
-        mCurX = 0;
-        mCurY = 0;
-
-        mColorMap = new int[256];
+        mPixels = pixels;
+        mBitmapWidth = width;
+        mBitmapHeight = height;
+        mBackgroundColor = backgroundColor;
         System.arraycopy(SIXEL__INITIAL_COLOR_MAP, 0, mColorMap, 0, 16);
         mColor = mColorMap[0];
     }
-
-
 
     public static TerminalSixel build(TerminalSessionClient client, int bitmapWidth, int bitmapHeight) {
         return build(client, bitmapWidth, bitmapHeight, true);
@@ -87,31 +64,39 @@ public class TerminalSixel {
 
     public static TerminalSixel build(TerminalSessionClient client, int bitmapWidth, int bitmapHeight,
                                       boolean transparentBackground) {
+        if (bitmapWidth <= 0 || bitmapHeight <= 0 || !isBitmapSizeAllowed(bitmapWidth, bitmapHeight)) {
+            Logger.logError(client, LOG_TAG, "Create sixel bitmap for width " + bitmapWidth +
+                " with height " + bitmapHeight + " failed: invalid dimensions");
+            return null;
+        }
+        int backgroundColor = transparentBackground ? 0 : SIXEL__INITIAL_COLOR_MAP[0];
         try {
-
-            Bitmap bitmap = Bitmap.createBitmap(bitmapWidth, bitmapHeight, Bitmap.Config.ARGB_8888);
-            bitmap.eraseColor(transparentBackground ? 0 : SIXEL__INITIAL_COLOR_MAP[0]);
-
-            return new TerminalSixel(client, bitmap);
+            int[] pixels = new int[bitmapWidth * bitmapHeight];
+            if (backgroundColor != 0) Arrays.fill(pixels, backgroundColor);
+            return new TerminalSixel(client, pixels, bitmapWidth, bitmapHeight, backgroundColor);
         } catch (Throwable t) {
             if (t instanceof OutOfMemoryError) System.gc();
-            Logger.logError(client, LOG_TAG, "Create sixel bitmap for" +
-                " width " + bitmapWidth + " with height " + bitmapHeight + " failed: " + t.getMessage());
+            Logger.logError(client, LOG_TAG, "Create sixel bitmap for width " + bitmapWidth +
+                " with height " + bitmapHeight + " failed: " + t.getMessage());
             return null;
         }
     }
-
-
 
     public TerminalSessionClient getClient() {
         return mClient;
     }
 
-
+    /** Materialize the pixels once at the end instead of writing each pixel into Android's bitmap. */
     public Bitmap getBitmap() {
-        return mBitmap;
+        if (mPixels == null || mWidth <= 0 || mHeight <= 0) return null;
+        try {
+            return Bitmap.createBitmap(mPixels, 0, mBitmapWidth, mWidth, mHeight, Bitmap.Config.ARGB_8888);
+        } catch (Throwable t) {
+            if (t instanceof OutOfMemoryError) System.gc();
+            Logger.logError(mClient, LOG_TAG, "Create sixel bitmap failed: " + t.getMessage());
+            return null;
+        }
     }
-
 
     public int getWidth() {
         return mWidth;
@@ -121,7 +106,6 @@ public class TerminalSixel {
         return mHeight;
     }
 
-
     public int getCurX() {
         return mCurX;
     }
@@ -129,7 +113,6 @@ public class TerminalSixel {
     public int getCurY() {
         return mCurY;
     }
-
 
     public int[] getColorMap() {
         return mColorMap;
@@ -139,125 +122,109 @@ public class TerminalSixel {
         return mColor;
     }
 
-
-
     public boolean readData(int codePoint, int repeat) {
-        if (mBitmap == null) {
+        if (mPixels == null) return false;
+
+        if (repeat > SIXEL__MAX_REPEAT || repeat < 0) {
+            Logger.logError(mClient, LOG_TAG, "Invalid sixel repeat value " + repeat);
             return false;
         }
 
-        if (repeat > TerminalSixel.SIXEL__MAX_REPEAT) {
-            Logger.logError(mClient, LOG_TAG, "The sixel repeat value " + repeat + " is greater than max repeat value " + TerminalSixel.SIXEL__MAX_REPEAT);
-            return false;
-        }
-
-        // Graphics Carriage Return `$`.
-        // > The $ (2/4) character indicates the end of the sixel line. The active position returns
-        // > to the left page border of the same sixel line. You can use this character to overprint lines.
-        // - https://vt100.net/docs/vt3xx-gp/chapter14.html#S14.3.4
         if (codePoint == '$') {
             mCurX = 0;
             return true;
         }
-
-        // Graphics New Line `-`.
-        // > The - (2/13) character indicates the end of a sixel line. The active position moves to
-        // > the left margin of the next sixel line.
-        // - https://vt100.net/docs/vt3xx-gp/chapter14.html#S14.3.5
         if (codePoint == '-') {
             mCurX = 0;
+            if (mCurY > Integer.MAX_VALUE - SIXEL__LINE_LEN) return false;
             mCurY += SIXEL__LINE_LEN;
             return true;
         }
 
-        if (mBitmap.getWidth() < mCurX + repeat) {
-            int newBitmapWidth = mCurX + repeat + SIXEL__BITMAP_RESIZE_EXTRA_DIMENSION;
+        if (repeat == 0 || codePoint < '?' || codePoint > '~') return true;
 
-            if (newBitmapWidth < 0) {
-                Logger.logError(mClient, LOG_TAG, "The new sixel bitmap width overflowed: " +
-                    mCurX + " (cursor x) + " + repeat + " (repeat) + " + SIXEL__BITMAP_RESIZE_EXTRA_DIMENSION);
-                return false;
-            }
-
-            mBitmap = TerminalBitmap.resizeBitmap(LOG_TAG, "sixel", mClient, mBitmap, newBitmapWidth, mBitmap.getHeight());
-            if (mBitmap == null) {
-                return false;
-            }
-        }
-
-        if (mBitmap.getHeight() < mCurY + SIXEL__LINE_LEN) {
-            // Very unlikely to resize both at the same time.
-            int newBitmapHeight = mCurY + SIXEL__BITMAP_RESIZE_EXTRA_DIMENSION;
-
-            if (newBitmapHeight < 0) {
-                Logger.logError(mClient, LOG_TAG, "The new sixel bitmap height overflowed: " +
-                    mCurY + " (cursor y) + " + SIXEL__BITMAP_RESIZE_EXTRA_DIMENSION);
-                return false;
-            }
-
-            mBitmap = TerminalBitmap.resizeBitmap(LOG_TAG, "sixel", mClient, mBitmap, mBitmap.getWidth(), newBitmapHeight);
-            if (mBitmap == null) {
-                return false;
-            }
-        }
-
-        if (mCurX + repeat > mBitmap.getWidth()) {
-            repeat = mBitmap.getWidth() - mCurX;
-        }
-
-        if (mCurY + SIXEL__LINE_LEN > mBitmap.getHeight()) {
-            Logger.logError(mClient, LOG_TAG, "The sixel curson y position " +
-                mCurY + SIXEL__LINE_LEN + " is greater than bitmap height " + mBitmap.getHeight());
+        int requiredWidth = mCurX + repeat;
+        int requiredHeight = mCurY + SIXEL__LINE_LEN;
+        if (requiredWidth < 0 || requiredHeight < 0) {
+            Logger.logError(mClient, LOG_TAG, "The sixel cursor position overflowed");
             return false;
         }
+        if (!ensureSize(requiredWidth, requiredHeight)) return false;
 
-        // Sixel data characters are in the range of `?` (0x3F) to `~` (0x7E).
-        // > Each sixel data character represents six vertical pixels of data. Each sixel data character
-        // > represents a binary value equal to the character code value minus hex 3F.
-        // - https://vt100.net/docs/vt3xx-gp/chapter14.html#S14.2.1
-        if (repeat > 0 && codePoint >= '?' && codePoint <= '~') {
-            int b = codePoint - '?';
-            if (mCurY + SIXEL__LINE_LEN > mHeight) {
-                mHeight = mCurY + SIXEL__LINE_LEN;
-            }
-
-            while (repeat-- > 0) {
-                for (int i = 0; i < SIXEL__LINE_LEN; i++) {
-                    if ((b & (1 << i)) != 0) {
-                        mBitmap.setPixel(mCurX, mCurY + i, mColor);
-                    }
-                }
-
-                mCurX += 1;
-                if (mCurX > mWidth) {
-                    mWidth = mCurX;
-                }
+        int bits = codePoint - '?';
+        if (bits != 0) {
+            int rowBase = mCurY * mBitmapWidth + mCurX;
+            for (int bit = 0; bit < SIXEL__LINE_LEN; bit++) {
+                if ((bits & (1 << bit)) == 0) continue;
+                int index = rowBase + bit * mBitmapWidth;
+                Arrays.fill(mPixels, index, index + repeat, mColor);
             }
         }
 
+        mCurX = requiredWidth;
+        if (mWidth < mCurX) mWidth = mCurX;
+        if (mHeight < requiredHeight) mHeight = requiredHeight;
         return true;
     }
 
     public boolean resize(int sixelWidth, int sixelHeight) {
-        if (mBitmap == null) {
-            return false;
-        }
-
-        if (sixelWidth < 1 || sixelHeight < 1)
-            return false;
-
-        int bitmapWidth = mBitmap.getWidth();
-        int newBitmapWidth = Math.max(sixelWidth, bitmapWidth);
-
-        int bitmapHeight = mBitmap.getHeight();
-        int newBitmapHeight = Math.max(sixelHeight, bitmapHeight);
-
-        if (bitmapWidth < newBitmapWidth || bitmapHeight < newBitmapHeight) {
-            mBitmap = TerminalBitmap.resizeBitmap(LOG_TAG, "sixel", mClient, mBitmap, newBitmapWidth, newBitmapHeight);
-            return mBitmap != null;
-        }
-
+        if (mPixels == null || sixelWidth < 1 || sixelHeight < 1) return false;
+        if (!ensureSize(sixelWidth, sixelHeight)) return false;
+        if (mWidth < sixelWidth) mWidth = sixelWidth;
+        if (mHeight < sixelHeight) mHeight = sixelHeight;
         return true;
+    }
+
+    /**
+     * Grow geometrically and copy rows with array operations. Growing by the exact size on every
+     * command would repeatedly copy the whole image while receiving a sixel stream.
+     */
+    private boolean ensureSize(int requiredWidth, int requiredHeight) {
+        if (requiredWidth <= mBitmapWidth && requiredHeight <= mBitmapHeight) return true;
+
+        long newWidth = mBitmapWidth;
+        long newHeight = mBitmapHeight;
+        if (requiredWidth > newWidth) newWidth = Math.max(requiredWidth, newWidth * 2L);
+        if (requiredHeight > newHeight) newHeight = Math.max(requiredHeight, newHeight * 2L);
+        if (newWidth > Integer.MAX_VALUE || newHeight > Integer.MAX_VALUE ||
+            !isBitmapSizeAllowed((int) newWidth, (int) newHeight)) {
+            newWidth = Math.max(mBitmapWidth, requiredWidth);
+            newHeight = Math.max(mBitmapHeight, requiredHeight);
+            if (newWidth > Integer.MAX_VALUE || newHeight > Integer.MAX_VALUE ||
+                !isBitmapSizeAllowed((int) newWidth, (int) newHeight)) {
+                Logger.logError(mClient, LOG_TAG, "The sixel bitmap size " + newWidth + "x" + newHeight +
+                    " exceeds the maximum bitmap size");
+                return false;
+            }
+        }
+
+        return resizePixels((int) newWidth, (int) newHeight);
+    }
+
+    private boolean resizePixels(int targetWidth, int targetHeight) {
+        try {
+            int[] pixels = new int[targetWidth * targetHeight];
+            if (mBackgroundColor != 0) Arrays.fill(pixels, mBackgroundColor);
+            if (mPixels != null) {
+                for (int row = 0; row < mBitmapHeight; row++) {
+                    System.arraycopy(mPixels, row * mBitmapWidth, pixels, row * targetWidth, mBitmapWidth);
+                }
+            }
+            mPixels = pixels;
+            mBitmapWidth = targetWidth;
+            mBitmapHeight = targetHeight;
+            return true;
+        } catch (Throwable t) {
+            if (t instanceof OutOfMemoryError) System.gc();
+            Logger.logError(mClient, LOG_TAG, "Resize sixel bitmap to " + targetWidth + "x" +
+                targetHeight + " failed: " + t.getMessage());
+            return false;
+        }
+    }
+
+    private static boolean isBitmapSizeAllowed(int width, int height) {
+        long bytes = (long) width * height * 4L;
+        return bytes > 0 && bytes <= TerminalBitmap.MAX_BITMAP_SIZE;
     }
 
     public void setColor(int color) {
@@ -272,9 +239,11 @@ public class TerminalSixel {
         return (clamped * 255 + 50) / 100;
     }
 
-    /** Convert sixel HLS values (hue 0-360, lightness 0-100, saturation 0-100) to ARGB. */
+    /**
+     * Convert sixel HLS values to ARGB. DEC measures hue from blue: 0=blue, 120=red, 240=green.
+     */
     public static int hlsToRgb(int h, int l, int s) {
-        double hue = ((h % 360) + 360) % 360;
+        double hue = ((h + 240) % 360 + 360) % 360;
         double lightness = Math.max(0, Math.min(100, l)) / 100.0;
         double saturation = Math.max(0, Math.min(100, s)) / 100.0;
         double chroma = (1.0 - Math.abs(2.0 * lightness - 1.0)) * saturation;
@@ -316,5 +285,4 @@ public class TerminalSixel {
             mColorMap[color] = mColor;
         }
     }
-
 }

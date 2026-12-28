@@ -114,6 +114,18 @@ public class ControlSequenceIntroducerTest extends TerminalTestCase {
         }
     }
 
+    public void testXtsmGraphicsReportsSixelColorRegisters() {
+        withTerminalSized(10, 10);
+        assertEnteringStringGivesResponse("\033[?1;4S", "\033[?1;0;256S");
+        assertEnteringStringGivesResponse("\033[?1;1S", "\033[?1;0;256S");
+    }
+
+    public void testXtsmGraphicsReportsSixelGeometry() {
+        withTerminalSized(10, 10);
+        assertEnteringStringGivesResponse("\033[?2;1S", "\033[?2;0;130;150S");
+        assertEnteringStringGivesResponse("\033[?2;4S", "\033[?2;0;130;150S");
+    }
+
     public void testManyParameters() {
         StringBuilder b = new StringBuilder("\033[");
         for (int i = 0; i < 30; i++) {

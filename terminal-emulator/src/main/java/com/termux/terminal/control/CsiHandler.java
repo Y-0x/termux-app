@@ -142,11 +142,55 @@ public final class CsiHandler {
                     }
                 }
                 break;
+            case 'S': // XTSMGRAPHICS - CSI ? Pi ; Pa ; Pv S.
+                handleXtsmGraphics();
+                break;
             case '$':
                 host.continueSequence(TerminalEmulator.ESC_CSI_QUESTIONMARK_ARG_DOLLAR);
                 return;
             default:
                 host.parseArg(b);
+        }
+    }
+
+    private void handleXtsmGraphics() {
+        if (host.mArgIndex < 1) return;
+        int item = host.getArg(0, 0, false);
+        int action = host.getArg(1, 0, false);
+        if (item == 1) {
+            int registers = com.termux.terminal.graphics.TerminalSixel.COLOR_REGISTER_COUNT;
+            if (action == 1 || action == 2 || action == 4) {
+                host.mSession.write(String.format(Locale.US, "\033[?1;0;%dS", registers));
+            } else if (action == 3) {
+                int value = host.getArg(2, 0, false);
+                if (value > 0 && value <= registers) {
+                    host.mSession.write(String.format(Locale.US, "\033[?1;0;%dS", value));
+                } else {
+                    host.mSession.write("\033[?1;3S");
+                }
+            } else {
+                host.mSession.write("\033[?1;2S");
+            }
+        } else if (item == 2) {
+            long maxWidth = (long) host.mColumns * host.mCellWidthPixels;
+            long maxHeight = (long) host.mRows * host.mCellHeightPixels;
+            int width = (int) Math.min(Integer.MAX_VALUE, maxWidth);
+            int height = (int) Math.min(Integer.MAX_VALUE, maxHeight);
+            if (action == 1 || action == 2 || action == 4) {
+                host.mSession.write(String.format(Locale.US, "\033[?2;0;%d;%dS", width, height));
+            } else if (action == 3) {
+                int setWidth = host.getArg(2, 0, false);
+                int setHeight = host.getArg(3, 0, false);
+                if (setWidth > 0 && setHeight > 0) {
+                    host.mSession.write(String.format(Locale.US, "\033[?2;0;%d;%dS", setWidth, setHeight));
+                } else {
+                    host.mSession.write("\033[?2;3S");
+                }
+            } else {
+                host.mSession.write("\033[?2;2S");
+            }
+        } else {
+            host.mSession.write(String.format(Locale.US, "\033[?%d;1S", item));
         }
     }
 
