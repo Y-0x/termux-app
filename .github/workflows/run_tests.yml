@@ -25,6 +25,11 @@ jobs:
       with:
         distribution: 'temurin'
         java-version: '17'
+    - name: Install NDK
+      run: |
+        yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --install "ndk;31.0.16996043"
     - name: Execute tests
+      env:
+        JITPACK_NDK_VERSION: 31.0.16996043
       run: |
         ./gradlew test

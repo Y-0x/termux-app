@@ -21,10 +21,21 @@ jobs:
         with:
           ref: ${{ env.GITHUB_REF }}
 
+      - name: Setup java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Install NDK
+        run: |
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --install "ndk;31.0.16996043"
+
       - name: Build and attach APKs to release
         shell: bash {0}
         env:
           PACKAGE_VARIANT: ${{ matrix.package_variant }}
+          JITPACK_NDK_VERSION: 31.0.16996043
         run: |
           exit_on_error() {
               echo "$1"

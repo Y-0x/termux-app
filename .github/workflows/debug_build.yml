@@ -31,10 +31,15 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      - name: Install NDK
+        run: |
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --install "ndk;31.0.16996043"
+
       - name: Build APKs
         shell: bash {0}
         env:
           PACKAGE_VARIANT: ${{ matrix.package_variant }}
+          JITPACK_NDK_VERSION: 31.0.16996043
         run: |
           exit_on_error() { echo "$1"; exit 1; }
 
