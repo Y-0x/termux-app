@@ -19,8 +19,7 @@ android {
     ndkVersion = System.getenv("JITPACK_NDK_VERSION") ?: project.properties.ndkVersion
     def appVersionName = System.getenv("TERMUX_APP_VERSION_NAME") ?: ""
     def apkVersionTag = System.getenv("TERMUX_APK_VERSION_TAG") ?: ""
-    def splitAPKsForDebugBuilds = System.getenv("TERMUX_SPLIT_APKS_FOR_DEBUG_BUILDS") ?: "1"
-    def splitAPKsForReleaseBuilds = System.getenv("TERMUX_SPLIT_APKS_FOR_RELEASE_BUILDS") ?: "0" // F-Droid does not support split APKs #1904
+
 
     dependencies {
         implementation "androidx.annotation:annotation:1.9.0"
@@ -60,14 +59,40 @@ android {
         manifestPlaceholders.TERMUX_TASKER_APP_NAME = "Termux:Tasker"
         manifestPlaceholders.TERMUX_WIDGET_APP_NAME = "Termux:Widget"
 
-        splits {
-            abi {
-                enable ((gradle.startParameter.taskNames.any { it.contains("Debug") } && splitAPKsForDebugBuilds == "1") ||
-                    (gradle.startParameter.taskNames.any { it.contains("Release") } && splitAPKsForReleaseBuilds == "1"))
-                reset ()
-                include 'x86', 'x86_64', 'armeabi-v7a', 'arm64-v8a'
-                universalApk true
-            }
+    }
+
+    flavorDimensions "arch"
+    productFlavors {
+        aarch64 {
+            dimension "arch"
+            ndk { abiFilters "arm64-v8a" }
+        }
+        arm {
+            dimension "arch"
+            ndk { abiFilters "armeabi-v7a" }
+        }
+        i686 {
+            dimension "arch"
+            ndk { abiFilters "x86" }
+        }
+        x86_64 {
+            dimension "arch"
+            ndk { abiFilters "x86_64" }
+        }
+        universal {
+            dimension "arch"
+            ndk { abiFilters "x86", "x86_64", "armeabi-v7a", "arm64-v8a" }
+        }
+    }
+
+    sourceSets {
+        universal {
+            assets.srcDirs = [
+                'src/aarch64/assets',
+                'src/arm/assets',
+                'src/i686/assets',
+                'src/x86_64/assets'
+            ]
         }
     }
 
@@ -117,13 +142,18 @@ android {
     }
 
     applicationVariants.all { variant ->
+        def flavorAbi = [
+            aarch64: "arm64-v8a",
+            arm: "armeabi-v7a",
+            i686: "x86",
+            x86_64: "x86_64",
+            universal: "universal"
+        ][variant.flavorName] ?: variant.flavorName
         variant.outputs.all { output ->
             if (variant.buildType.name == "debug") {
-                def abi = output.getFilter(com.android.build.OutputFile.ABI)
-                outputFileName = new File("termux-app_" + (apkVersionTag ? apkVersionTag : project.ext.packageVariant + "-" + "debug") + "_" + (abi ? abi : "universal") + ".apk")
+                outputFileName = new File("termux-app_" + (apkVersionTag ? apkVersionTag : project.ext.packageVariant + "-" + "debug") + "_" + flavorAbi + ".apk")
             } else if (variant.buildType.name == "release") {
-                def abi = output.getFilter(com.android.build.OutputFile.ABI)
-                outputFileName = new File("termux-app_" + (apkVersionTag ? apkVersionTag : project.ext.packageVariant + "-" + "release") + "_" + (abi ? abi : "universal") + ".apk")
+                outputFileName = new File("termux-app_" + (apkVersionTag ? apkVersionTag : project.ext.packageVariant + "-" + "release") + "_" + flavorAbi + ".apk")
             }
         }
     }
@@ -173,7 +203,7 @@ def downloadBootstrap(String arch, String expectedChecksum, String version) {
 
     def cacheDir = new File(projectDir, "build/bootstrap-cache")
     def file = new File(cacheDir, "bootstrap-" + arch + ".zip")
-    def tarGzFile = new File(projectDir, "src/main/assets/bootstrap-" + arch + ".tar.gz")
+    def tarGzFile = new File(projectDir, "src/" + arch + "/assets/bootstrap-" + arch + ".tar.gz")
     if (tarGzFile.exists()) return
 
     if (file.exists()) {
@@ -219,9 +249,11 @@ def downloadBootstrap(String arch, String expectedChecksum, String version) {
 
 clean {
     doLast {
-        def tree = fileTree(new File(projectDir, 'src/main/assets'))
-        tree.include 'bootstrap-*.zip', 'bootstrap-*.tar.gz'
-        tree.each { it.delete() }
+        ['aarch64', 'arm', 'i686', 'x86_64'].each { arch ->
+            def tree = fileTree(new File(projectDir, "src/" + arch + "/assets"))
+            tree.include 'bootstrap-*.zip', 'bootstrap-*.tar.gz'
+            tree.each { it.delete() }
+        }
     }
 }
 

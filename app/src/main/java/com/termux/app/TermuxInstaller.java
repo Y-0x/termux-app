@@ -33,7 +33,6 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.zip.GZIPInputStream;
 
 import static com.termux.shared.termux.TermuxConstants.TERMUX_PREFIX_DIR;
 import static com.termux.shared.termux.TermuxConstants.TERMUX_PREFIX_DIR_PATH;
@@ -152,14 +151,14 @@ final class TermuxInstaller {
                         return;
                     }
 
-                    Logger.logInfo(LOG_TAG, "Extracting bootstrap tar.gz to prefix staging directory \"" + TERMUX_STAGING_PREFIX_DIR_PATH + "\".");
+                    Logger.logInfo(LOG_TAG, "Extracting bootstrap tar to prefix staging directory \"" + TERMUX_STAGING_PREFIX_DIR_PATH + "\".");
 
                     final List<Pair<String, String>> symlinks = new ArrayList<>(50);
 
-                    final byte[] tarGzBytes = loadBootstrapBytes(activity);
+                    final byte[] tarBytes = loadBootstrapBytes(activity);
                     final String stagingPrefix = new File(TERMUX_STAGING_PREFIX_DIR_PATH).getCanonicalPath() + File.separator;
-                    try (InputStream tarGzInput = new ByteArrayInputStream(tarGzBytes)) {
-                        extractBootstrapTarGz(tarGzInput, stagingPrefix, symlinks);
+                    try (InputStream tarInput = new ByteArrayInputStream(tarBytes)) {
+                        extractBootstrapTar(tarInput, stagingPrefix, symlinks);
                     }
 
                     if (symlinks.isEmpty())
@@ -351,7 +350,7 @@ final class TermuxInstaller {
     }
 
     private static byte[] loadBootstrapBytes(Activity activity) throws IOException {
-        String assetName = "bootstrap-" + getBootstrapArch() + ".tar.gz";
+        String assetName = "bootstrap-" + getBootstrapArch() + ".tar";
         try (InputStream input = activity.getAssets().open(assetName);
              ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             byte[] buffer = new byte[8192];
@@ -363,9 +362,8 @@ final class TermuxInstaller {
         }
     }
 
-    private static void extractBootstrapTarGz(InputStream tarGzInput, String stagingPrefix,
-                                               List<Pair<String, String>> symlinks) throws Exception {
-        try (GZIPInputStream tarInput = new GZIPInputStream(tarGzInput)) {
+    private static void extractBootstrapTar(InputStream tarInput, String stagingPrefix,
+                                            List<Pair<String, String>> symlinks) throws Exception {
             byte[] header = new byte[512];
             String pendingLongName = null;
             while (readTarHeader(tarInput, header)) {
@@ -446,7 +444,6 @@ final class TermuxInstaller {
                     Os.chmod(targetPath, 0700);
                 }
             }
-        }
     }
 
     private static boolean readTarHeader(InputStream input, byte[] header) throws IOException {
