@@ -52,16 +52,25 @@ public final class TerminalRenderer {
     final boolean mUseApi23TextRun;
 
     /** Width of a single monospaced character, measured as {@code measureText("X")}. */
-    final float mFontWidth;
+    float mFontWidth;
+
+    /** Base font width before fitting the cell grid to the viewport. */
+    final float mBaseFontWidth;
 
     /** {@link Paint#getFontSpacing()} rounded up to the nearest pixel. */
-    final int mFontLineSpacing;
+    int mFontLineSpacing;
+
+    /** Base font line spacing before fitting the cell grid to the viewport. */
+    final int mBaseFontLineSpacing;
+
+    /** Base height including ascent before fitting the cell grid to the viewport. */
+    final int mBaseFontLineSpacingAndAscent;
 
     /** {@link Paint#ascent()} rounded up to the nearest pixel. */
     private final int mFontAscent;
 
     /** {@link #mFontLineSpacing} + {@link #mFontAscent}. */
-    final int mFontLineSpacingAndAscent;
+    int mFontLineSpacingAndAscent;
 
     /** Pre-computed advance widths for plain ASCII codepoints. */
     private final float[] asciiMeasures = new float[127];
@@ -102,6 +111,9 @@ public final class TerminalRenderer {
         mFontAscent = (int) Math.ceil(mTextPaint.ascent());
         mFontLineSpacingAndAscent = mFontLineSpacing + mFontAscent;
         mFontWidth = mTextPaint.measureText("X");
+        mBaseFontWidth = mFontWidth;
+        mBaseFontLineSpacing = mFontLineSpacing;
+        mBaseFontLineSpacingAndAscent = mFontLineSpacingAndAscent;
 
         StringBuilder sb = new StringBuilder(" ");
         for (int i = 0; i < asciiMeasures.length; i++) {
@@ -2275,6 +2287,29 @@ public final class TerminalRenderer {
 
     public int getFontLineSpacing() {
         return mFontLineSpacing;
+    }
+
+    public float getBaseFontWidth() {
+        return mBaseFontWidth;
+    }
+
+    public int getBaseFontLineSpacing() {
+        return mBaseFontLineSpacing;
+    }
+
+    public int getBaseFontLineSpacingAndAscent() {
+        return mBaseFontLineSpacingAndAscent;
+    }
+
+    /** Stretches cell dimensions slightly so the cell grid covers the entire viewport. */
+    public void fitCellMetrics(int viewWidth, int viewHeight, int columns, int rows) {
+        if (columns <= 0 || rows <= 0) return;
+        mFontWidth = (float) viewWidth / columns;
+        int lineSpacing = (int) Math.floor((viewHeight - mFontAscent) / (double) (rows + 1));
+        if (lineSpacing > 0) {
+            mFontLineSpacing = lineSpacing;
+            mFontLineSpacingAndAscent = mFontLineSpacing + mFontAscent;
+        }
     }
 
     private BidiLayout resolveRowLayoutForQuery(TerminalEmulator mEmulator, int row) {
