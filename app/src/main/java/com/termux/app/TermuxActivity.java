@@ -63,6 +63,7 @@ import com.termux.view.TerminalViewClient;
 
 import androidx.annotation.NonNull;
 import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.drawerlayout.widget.DrawerLayout;
@@ -232,7 +233,16 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         mTermuxActivityRootView = findViewById(R.id.activity_termux_root_view);
         mTermuxActivityRootView.setActivity(this);
         mTermuxActivityBottomSpaceView = findViewById(R.id.activity_termux_bottom_space_view);
-        mTermuxActivityRootView.setOnApplyWindowInsetsListener(new TermuxActivityRootView.WindowInsetsListener());
+        mTermuxActivityRootView.setOnApplyWindowInsetsListener((v, insets) -> {
+            WindowInsetsCompat compat = WindowInsetsCompat.toWindowInsetsCompat(insets);
+            TermuxActivityRootView.setStatusBarHeight(compat.getInsets(WindowInsetsCompat.Type.statusBars()).top);
+            if (mProperties.shouldDrawOverCutout()) {
+                int imeBottom = compat.getInsets(WindowInsetsCompat.Type.ime()).bottom;
+                int navBottom = compat.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom;
+                v.setPadding(v.getPaddingLeft(), 0, v.getPaddingRight(), Math.max(imeBottom, navBottom));
+            }
+            return v.onApplyWindowInsets(insets);
+        });
         applyCutoutMode();
 
         View content = findViewById(android.R.id.content);
@@ -476,6 +486,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         boolean drawOverCutout = mProperties.shouldDrawOverCutout();
         WindowCompat.setDecorFitsSystemWindows(getWindow(), !drawOverCutout);
         mTermuxActivityRootView.setFitsSystemWindows(!drawOverCutout);
+        mTermuxActivityRootView.setHandleImeInsets(drawOverCutout);
         if (drawOverCutout) {
             mTermuxActivityRootView.setPadding(0, 0, 0, 0);
             getWindow().setStatusBarColor(Color.TRANSPARENT);

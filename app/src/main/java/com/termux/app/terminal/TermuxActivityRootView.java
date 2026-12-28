@@ -75,6 +75,7 @@ public class TermuxActivityRootView extends LinearLayout implements ViewTreeObse
     private static final String LOG_TAG = "TermuxActivityRootView";
 
     private static int mStatusBarHeight;
+    private boolean mHandleImeInsets = false;
 
     public TermuxActivityRootView(Context context) {
         super(context);
@@ -90,6 +91,14 @@ public class TermuxActivityRootView extends LinearLayout implements ViewTreeObse
 
     public void setActivity(TermuxActivity activity) {
         mActivity = activity;
+    }
+
+    public void setHandleImeInsets(boolean handleImeInsets) {
+        mHandleImeInsets = handleImeInsets;
+    }
+
+    public static void setStatusBarHeight(int statusBarHeight) {
+        mStatusBarHeight = statusBarHeight;
     }
 
     /**
@@ -122,6 +131,17 @@ public class TermuxActivityRootView extends LinearLayout implements ViewTreeObse
 
         View bottomSpaceView = mActivity.getTermuxActivityBottomSpaceView();
         if (bottomSpaceView == null) return;
+
+        if (mHandleImeInsets) {
+            FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) getLayoutParams();
+            if (params.bottomMargin != 0) {
+                params.setMargins(0, 0, 0, 0);
+                setLayoutParams(params);
+            }
+            marginBottom = null;
+            lastMarginBottom = null;
+            return;
+        }
 
         boolean root_view_logging_enabled = ROOT_VIEW_LOGGING_ENABLED;
 
@@ -290,7 +310,7 @@ public class TermuxActivityRootView extends LinearLayout implements ViewTreeObse
     public static class WindowInsetsListener implements View.OnApplyWindowInsetsListener {
         @Override
         public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
-            mStatusBarHeight =  WindowInsetsCompat.toWindowInsetsCompat(insets).getInsets(WindowInsetsCompat.Type.statusBars()).top;
+            mStatusBarHeight = WindowInsetsCompat.toWindowInsetsCompat(insets).getInsets(WindowInsetsCompat.Type.statusBars()).top;
             // Let view window handle insets however it wants
             return v.onApplyWindowInsets(insets);
         }
